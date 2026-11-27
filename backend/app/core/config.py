@@ -24,7 +24,13 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
-    CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:3000"])
+    CORS_ORIGINS: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://localhost:3000",
+            "https://tactiqs.netlify.app",
+        ]
+    )
     ENABLE_SCHEDULER: bool = False
     ALLOW_PUBLIC_REGISTRATION: bool = False
 
