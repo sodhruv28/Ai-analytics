@@ -34,43 +34,89 @@ DEMO_PASSWORD = "AdminPassword123!"
 DEMO_WORKSPACE_SLUG = "our-company-dev"
 
 
-async def seed_database(reset: bool = False) -> None:
+async def seed_database(
+    reset: bool = False,
+    into_existing: bool = False,
+    force: bool = False,
+) -> None:
     settings = get_settings()
-    if settings.ENVIRONMENT.lower() not in ("development", "dev", "local"):
-        raise RuntimeError("seed_dev_data is restricted to development/local environments.")
+    if not force and settings.ENVIRONMENT.lower() not in ("development", "dev", "local"):
+        raise RuntimeError("seed_dev_data is restricted to development/local environments (pass --force to override).")
 
     async with AsyncSessionLocal() as db:
-        existing_ws = (
-            await db.execute(select(Workspace).where(Workspace.slug == DEMO_WORKSPACE_SLUG))
-        ).scalar_one_or_none()
+        if into_existing:
+            workspace = (
+                await db.execute(
+                    select(Workspace)
+                    .where(Workspace.is_active.is_(True))
+                    .order_by(Workspace.created_at.asc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if workspace is None:
+                raise RuntimeError("No active workspace found. Sign up via First-Time Setup first or omit --into-existing.")
 
-        if existing_ws is not None:
-            if not reset:
-                print(f"Dev workspace '{existing_ws.name}' already seeded. Pass --reset to re-seed.")
+            existing_accounts = (
+                await db.execute(
+                    select(ConnectedAccount).where(ConnectedAccount.workspace_id == workspace.id)
+                )
+            ).scalars().all()
+            if existing_accounts and not reset:
+                print(f"Workspace '{workspace.name}' already has connected accounts. Pass --reset to add/replace sample data.")
                 return
-            await db.execute(delete(Workspace).where(Workspace.id == existing_ws.id))
-            await db.commit()
+            if reset:
+                await db.execute(
+                    delete(ConnectedAccount).where(
+                        ConnectedAccount.workspace_id == workspace.id,
+                        ConnectedAccount.external_account_id.in_(
+                            ["dev_ig_company", "dev_fb_company", "dev_li_company", "dev_ga4_company"]
+                        ),
+                    )
+                )
+                await db.commit()
 
-        user = (await db.execute(select(User).where(User.email == DEMO_EMAIL))).scalar_one_or_none()
-        if user is None:
-            user = User(
-                email=DEMO_EMAIL,
-                full_name="Dhruv Solanki",
-                password_hash=hash_password(DEMO_PASSWORD),
+            user = (
+                await db.execute(
+                    select(User)
+                    .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+                    .where(WorkspaceMember.workspace_id == workspace.id)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if user is None:
+                raise RuntimeError(f"No user membership found for workspace '{workspace.name}'.")
+        else:
+            existing_ws = (
+                await db.execute(select(Workspace).where(Workspace.slug == DEMO_WORKSPACE_SLUG))
+            ).scalar_one_or_none()
+
+            if existing_ws is not None:
+                if not reset:
+                    print(f"Dev workspace '{existing_ws.name}' already seeded. Pass --reset to re-seed.")
+                    return
+                await db.execute(delete(Workspace).where(Workspace.id == existing_ws.id))
+                await db.commit()
+
+            user = (await db.execute(select(User).where(User.email == DEMO_EMAIL))).scalar_one_or_none()
+            if user is None:
+                user = User(
+                    email=DEMO_EMAIL,
+                    full_name="Dhruv Solanki",
+                    password_hash=hash_password(DEMO_PASSWORD),
+                )
+                db.add(user)
+                await db.flush()
+
+            workspace = Workspace(
+                name="Our Company (Dev Sample)",
+                slug=DEMO_WORKSPACE_SLUG,
+                workspace_type=WorkspaceType.COMPANY,
+                settings_json={"seeded_dev_data": True},
             )
-            db.add(user)
+            db.add(workspace)
             await db.flush()
 
-        workspace = Workspace(
-            name="Our Company (Dev Sample)",
-            slug=DEMO_WORKSPACE_SLUG,
-            workspace_type=WorkspaceType.COMPANY,
-            settings_json={"seeded_dev_data": True},
-        )
-        db.add(workspace)
-        await db.flush()
-
-        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.ADMIN))
+            db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.ADMIN))
 
         now = datetime.now(UTC)
         ig_acc = ConnectedAccount(
@@ -331,15 +377,32 @@ async def seed_database(reset: bool = False) -> None:
             category="company_kpis",
         )
 
-        print(f"Seeded dev workspace '{workspace.name}' successfully.")
-        print(f"Login email: {DEMO_EMAIL} | password: {DEMO_PASSWORD}")
+        print(f"Seeded workspace '{workspace.name}' successfully.")
+        if not into_existing:
+            print(f"Login email: {DEMO_EMAIL} | password: {DEMO_PASSWORD}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed development sample data into PostgreSQL.")
     parser.add_argument("--reset", action="store_true", help="Delete and re-create the dev sample workspace.")
+    parser.add_argument(
+        "--into-existing",
+        action="store_true",
+        help="Seed sample accounts, posts, GA4 metrics, and Excel data into the existing workspace.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow running even when ENVIRONMENT is not development/local.",
+    )
     args = parser.parse_args()
-    asyncio.run(seed_database(reset=args.reset))
+    asyncio.run(
+        seed_database(
+            reset=args.reset,
+            into_existing=args.into_existing,
+            force=args.force,
+        )
+    )
 
 
 if __name__ == "__main__":
