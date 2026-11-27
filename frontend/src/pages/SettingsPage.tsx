@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ExternalLink,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -42,7 +43,9 @@ const PLATFORM_HELP: Record<
     idPlaceholder: string;
     namePlaceholder: string;
     tokenLabel: string;
-    guide: string;
+    portalLabel: string;
+    portalUrl: string;
+    steps: string[];
   }
 > = {
   instagram: {
@@ -51,8 +54,13 @@ const PLATFORM_HELP: Record<
     idPlaceholder: "e.g. 17841405793187218",
     namePlaceholder: "e.g. @company_official",
     tokenLabel: "Meta Graph API Access Token",
-    guide:
-      "Find your IG Business Account ID in Meta Business Suite / Graph API Explorer and use a token with instagram_basic & instagram_manage_insights.",
+    portalLabel: "Open Meta Graph API Explorer",
+    portalUrl: "https://developers.facebook.com/tools/explorer/",
+    steps: [
+      "Switch your Instagram to a Business/Creator account and link it to a Facebook Page.",
+      "Open Meta Graph API Explorer, select your App, and generate a User/Page token with instagram_basic, instagram_manage_insights, and pages_show_list.",
+      "Run GET /me/accounts?fields=instagram_business_account,name in the Explorer to copy the numeric instagram_business_account.id.",
+    ],
   },
   facebook: {
     label: "Facebook",
@@ -60,8 +68,13 @@ const PLATFORM_HELP: Record<
     idPlaceholder: "e.g. 104259182741002",
     namePlaceholder: "e.g. Company Facebook Page",
     tokenLabel: "Facebook Page Access Token",
-    guide:
-      "Find your numeric Page ID under Page → About → Page Transparency and use a Page token with pages_show_list & pages_read_engagement.",
+    portalLabel: "Open Meta Graph API Explorer",
+    portalUrl: "https://developers.facebook.com/tools/explorer/",
+    steps: [
+      "Open your Facebook Page → About → Page Transparency (or run GET /me/accounts in Graph Explorer) to copy your numeric Page ID.",
+      "In Meta Graph API Explorer, select your App and grant pages_show_list & pages_read_engagement.",
+      "Switch the User or Page dropdown to your Page and copy the Page Access Token.",
+    ],
   },
   linkedin: {
     label: "LinkedIn",
@@ -69,8 +82,13 @@ const PLATFORM_HELP: Record<
     idPlaceholder: "e.g. 98765432 or urn:li:organization:98765432",
     namePlaceholder: "e.g. Company LinkedIn",
     tokenLabel: "LinkedIn OAuth Access Token",
-    guide:
-      "Use the numeric Company Page ID from your LinkedIn Admin URL and an OAuth token with Community Management API scopes (rw_organization_admin, r_organization_social).",
+    portalLabel: "Open LinkedIn Developer Portal",
+    portalUrl: "https://www.linkedin.com/developers/apps",
+    steps: [
+      "Open your LinkedIn Company Page as Admin — the number in the URL (/company/12345678/admin/) is your Organization ID.",
+      "In LinkedIn Developers → Your App → Products, request the Community Management API product.",
+      "Generate a 3-legged OAuth access token with rw_organization_admin & r_organization_social scopes.",
+    ],
   },
   ga4: {
     label: "Google Analytics 4",
@@ -78,8 +96,13 @@ const PLATFORM_HELP: Record<
     idPlaceholder: "e.g. 345678901",
     namePlaceholder: "e.g. Company Website GA4",
     tokenLabel: "Google OAuth Access Token",
-    guide:
-      "Copy your numeric Property ID from GA4 Admin → Property Details and provide an OAuth access token with analytics.readonly scope.",
+    portalLabel: "Open Google OAuth Playground",
+    portalUrl: "https://developers.google.com/oauthplayground/",
+    steps: [
+      "In Google Analytics (analytics.google.com) → Admin → Property Settings → Property Details, copy the numeric Property ID.",
+      "Enable Google Analytics Data API in Google Cloud Console for your OAuth client.",
+      "In OAuth 2.0 Playground, authorize https://www.googleapis.com/auth/analytics.readonly and copy the Access Token (and optional Refresh Token).",
+    ],
   },
 };
 
@@ -509,7 +532,11 @@ export function SettingsPage() {
         </div>
 
         {isAdmin && (
-          <form onSubmit={onAddMember} className="border-t border-slate-100 pt-4">
+          <form
+            onSubmit={onAddMember}
+            autoComplete="off"
+            className="border-t border-slate-100 pt-4"
+          >
             <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold text-slate-700">
               <UserPlus className="h-4 w-4 text-[#5B5CE6]" />
               Add Internal Team Member
@@ -517,6 +544,8 @@ export function SettingsPage() {
             <div className="grid gap-3 md:grid-cols-5">
               <input
                 type="text"
+                name="member_full_name"
+                autoComplete="off"
                 required
                 placeholder="Full name"
                 value={fullName}
@@ -525,6 +554,8 @@ export function SettingsPage() {
               />
               <input
                 type="email"
+                name="member_email"
+                autoComplete="off"
                 required
                 placeholder="Work email"
                 value={email}
@@ -533,6 +564,8 @@ export function SettingsPage() {
               />
               <input
                 type="password"
+                name="member_temp_password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 placeholder="Temp password (8+ chars)"
@@ -607,6 +640,7 @@ export function SettingsPage() {
 
             <form
               onSubmit={onConnectSubmit}
+              autoComplete="off"
               className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5"
             >
               {/* Platform Selector */}
@@ -641,9 +675,27 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              {/* Platform Guide Tip */}
-              <div className="rounded-xl border border-indigo-100 bg-[#F8F9FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600">
-                {activeGuide.guide}
+              {/* Platform Guide Steps */}
+              <div className="rounded-xl border border-indigo-100 bg-[#F8F9FF] px-3.5 py-3 text-[11px] leading-relaxed text-slate-600">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800">
+                    Where to get {activeGuide.label} details
+                  </span>
+                  <a
+                    href={activeGuide.portalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#5B5CE6] hover:underline"
+                  >
+                    {activeGuide.portalLabel}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <ol className="list-decimal space-y-1 pl-4">
+                  {activeGuide.steps.map((step, i) => (
+                    <li key={i}>{step}</li>
+                  ))}
+                </ol>
               </div>
 
               <div>
@@ -652,6 +704,8 @@ export function SettingsPage() {
                 </label>
                 <input
                   type="text"
+                  name="connector_external_id"
+                  autoComplete="off"
                   required
                   value={connExternalId}
                   onChange={(e) => setConnExternalId(e.target.value)}
@@ -666,6 +720,8 @@ export function SettingsPage() {
                 </label>
                 <input
                   type="text"
+                  name="connector_display_name"
+                  autoComplete="off"
                   required
                   value={connDisplayName}
                   onChange={(e) => setConnDisplayName(e.target.value)}
@@ -681,6 +737,8 @@ export function SettingsPage() {
                 <div className="relative">
                   <input
                     type={showConnToken ? "text" : "password"}
+                    name="connector_api_token"
+                    autoComplete="new-password"
                     required
                     value={connAccessToken}
                     onChange={(e) => setConnAccessToken(e.target.value)}
@@ -708,6 +766,8 @@ export function SettingsPage() {
                 </label>
                 <input
                   type="password"
+                  name="connector_refresh_token"
+                  autoComplete="new-password"
                   value={connRefreshToken}
                   onChange={(e) => setConnRefreshToken(e.target.value)}
                   placeholder="Optional OAuth refresh token"
