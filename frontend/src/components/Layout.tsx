@@ -24,6 +24,7 @@ import { useAuth } from "../context/AuthContext";
 import type { ChartSpec, ChatAskResponse, ConnectedAccount } from "../types/api";
 import { ChartRenderer } from "./ChartRenderer";
 import { PlatformBadge } from "./PlatformIcons";
+import { TactiqsLogo } from "./TactiqsLogo";
 
 interface NavItem {
   to: string;
@@ -174,18 +175,16 @@ export function Layout() {
         <Link
           to="/"
           className="flex items-center gap-2.5 overflow-hidden"
-          title={user?.workspace_name || "Socialyze AI"}
+          title={user?.workspace_name || "Tactiqs"}
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5B5CE6] to-[#4338CA] text-white shadow-sm">
-            <span className="text-base font-extrabold tracking-tight">S</span>
-          </div>
+          <TactiqsLogo size="md" />
           {!collapsed && (
             <div className="min-w-0">
               <div className="truncate text-[15px] font-bold tracking-tight text-slate-900">
-                Socialyze
+                Tactiqs
               </div>
               <div className="truncate text-[11px] font-medium text-slate-400">
-                {user?.workspace_name || "Analytics Hub"}
+                {user?.workspace_name || "Turn metrics into moves"}
               </div>
             </div>
           )}
@@ -447,10 +446,8 @@ export function Layout() {
               <Menu className="h-5 w-5" />
             </button>
             <Link to="/" className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5B5CE6] text-xs font-extrabold text-white">
-                S
-              </span>
-              <span className="text-sm font-bold text-slate-900">Socialyze</span>
+              <TactiqsLogo size="sm" />
+              <span className="text-sm font-bold text-slate-900">Tactiqs</span>
             </Link>
           </div>
           <button
