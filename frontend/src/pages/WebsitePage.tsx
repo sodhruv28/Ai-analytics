@@ -4,6 +4,11 @@ import { Globe, MousePointerClick, TrendingUp, Users } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ChartRenderer } from "../components/ChartRenderer";
 import { KpiCard, formatMetric } from "../components/KpiCard";
+import {
+  ChartSkeleton,
+  KpiCardSkeleton,
+  TableRowsSkeleton,
+} from "../components/Skeleton";
 import type { ChartSpec, WebsiteAnalyticsResponse } from "../types/api";
 
 export function WebsitePage() {
@@ -63,12 +68,11 @@ export function WebsitePage() {
 
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="h-24 animate-pulse rounded-2xl border border-slate-200/80 bg-white p-4"
-            />
-          ))}
+          <KpiCardSkeleton />
+          <KpiCardSkeleton />
+          <KpiCardSkeleton />
+          <KpiCardSkeleton />
+          <KpiCardSkeleton />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -104,10 +108,17 @@ export function WebsitePage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <ChartRenderer spec={trafficChart} />
-        <ChartRenderer spec={channelChart} />
-      </div>
+      {isLoading ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <ChartSkeleton height={260} />
+          <ChartSkeleton height={260} />
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <ChartRenderer spec={trafficChart} />
+          <ChartRenderer spec={channelChart} />
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Traffic Sources Table */}
@@ -123,7 +134,9 @@ export function WebsitePage() {
                 </tr>
               </thead>
               <tbody>
-                {!data || data.traffic_sources.length === 0 ? (
+                {isLoading ? (
+                  <TableRowsSkeleton rows={4} cols={3} />
+                ) : !data || data.traffic_sources.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-8 text-center text-slate-400">
                       No traffic source data recorded for this window.
@@ -167,7 +180,9 @@ export function WebsitePage() {
                 </tr>
               </thead>
               <tbody>
-                {!data || data.landing_pages.length === 0 ? (
+                {isLoading ? (
+                  <TableRowsSkeleton rows={4} cols={3} />
+                ) : !data || data.landing_pages.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-8 text-center text-slate-400">
                       No landing page data recorded for this window.

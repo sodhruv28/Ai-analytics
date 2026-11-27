@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSpreadsheet, Play, Trash2, Upload } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ChartRenderer } from "../components/ChartRenderer";
+import { Skeleton, TableRowsSkeleton } from "../components/Skeleton";
 import { useAuth } from "../context/AuthContext";
 import type { ChartSpec, ExcelDataset } from "../types/api";
 
@@ -233,9 +234,20 @@ export function ExcelHubPage() {
           </h3>
           <div className="space-y-2">
             {datasetsLoading ? (
-              <p className="py-6 text-center text-xs text-slate-400">
-                Loading datasets...
-              </p>
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-xl border border-slate-100 bg-[#FAFBFD] p-3 space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Skeleton className="h-4 w-4 rounded" />
+                      <Skeleton className="h-3.5 w-40" />
+                    </div>
+                    <Skeleton className="h-2.5 w-28" />
+                  </div>
+                ))}
+              </div>
             ) : datasets.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
                 No spreadsheets uploaded yet.
@@ -288,7 +300,26 @@ export function ExcelHubPage() {
 
         {/* Query Builder & Results */}
         <div className="space-y-5 lg:col-span-8">
-          {!activeDataset ? (
+          {datasetsLoading ? (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-4">
+                <Skeleton className="h-4 w-56" />
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                  {[1, 2, 3, 4, 5, 6].map((i) => (
+                    <Skeleton key={i} className="h-9 w-full rounded-xl" />
+                  ))}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
+                <Skeleton className="mb-4 h-4 w-36" />
+                <table className="w-full">
+                  <tbody>
+                    <TableRowsSkeleton rows={5} cols={5} />
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : !activeDataset ? (
             <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center text-xs text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               Select or upload a spreadsheet to explore columns and run queries.
             </div>
@@ -464,10 +495,17 @@ export function ExcelHubPage() {
                     </div>
                   </div>
 
-                  {previewLoading && !isShowingQuery ? (
-                    <p className="py-8 text-center text-xs text-slate-400">
-                      Loading spreadsheet rows...
-                    </p>
+                  {(previewLoading && !isShowingQuery) || queryMutation.isPending ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <tbody>
+                          <TableRowsSkeleton
+                            rows={6}
+                            cols={Math.max(4, Math.min(6, columns.length || 5))}
+                          />
+                        </tbody>
+                      </table>
+                    </div>
                   ) : displayRows.length === 0 ? (
                     <p className="py-8 text-center text-xs text-slate-400">
                       No matching rows returned.

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
+import { WorkspaceShellSkeleton } from "./components/Skeleton";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AssistantPage } from "./pages/AssistantPage";
 import { ExcelHubPage } from "./pages/ExcelHubPage";
@@ -23,11 +24,7 @@ const queryClient = new QueryClient({
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F6FA] text-sm text-slate-500">
-        Loading workspace...
-      </div>
-    );
+    return <WorkspaceShellSkeleton />;
   }
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;

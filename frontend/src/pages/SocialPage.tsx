@@ -7,6 +7,7 @@ import { ChartRenderer } from "../components/ChartRenderer";
 import { formatMetric } from "../components/KpiCard";
 import { PlatformBadge } from "../components/PlatformIcons";
 import { PostDetailModal } from "../components/PostDetailModal";
+import { ChartSkeleton, TableRowsSkeleton } from "../components/Skeleton";
 import type { ChartSpec, ContentPerformanceResponse, SocialPost } from "../types/api";
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -41,7 +42,7 @@ export function SocialPage() {
     },
   });
 
-  const { data: content } = useQuery<ContentPerformanceResponse>({
+  const { data: content, isLoading: contentLoading } = useQuery<ContentPerformanceResponse>({
     queryKey: ["content-perf", platform],
     queryFn: () => {
       const q = new URLSearchParams({ group_by: "media_type" });
@@ -136,7 +137,11 @@ export function SocialPage() {
         </div>
       </div>
 
-      <ChartRenderer spec={formatChart} height={240} />
+      {contentLoading ? (
+        <ChartSkeleton height={240} />
+      ) : (
+        <ChartRenderer spec={formatChart} height={240} />
+      )}
 
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="mb-4 flex items-center justify-between">
@@ -164,11 +169,7 @@ export function SocialPage() {
             </thead>
             <tbody>
               {postsLoading ? (
-                <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
-                    Loading social posts...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={8} />
               ) : filteredPosts.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-slate-400">

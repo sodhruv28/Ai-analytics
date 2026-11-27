@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, MessageSquarePlus, Send, Wrench } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ChartRenderer } from "../components/ChartRenderer";
+import { Skeleton } from "../components/Skeleton";
 import type { ChatAskResponse, ChatMessage } from "../types/api";
 
 interface ChatSessionItem {
@@ -112,11 +113,11 @@ export function AssistantPage() {
           New Chat
         </button>
 
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
           {sessionsLoading ? (
-            <p className="py-4 text-center text-xs text-slate-400">
-              Loading sessions...
-            </p>
+            [1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-8 w-full rounded-xl" />
+            ))
           ) : sessions.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-slate-400">
               Your conversation history will appear here.
@@ -179,9 +180,21 @@ export function AssistantPage() {
           )}
 
           {messagesLoading && sessionId ? (
-            <p className="py-8 text-center text-xs text-slate-400">
-              Loading conversation...
-            </p>
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <Skeleton className="h-10 w-56 rounded-2xl bg-indigo-200/60" />
+              </div>
+              <div className="flex justify-start">
+                <div className="w-full max-w-lg space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
+                  <Skeleton className="h-3 w-4/5" />
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-2/3" />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Skeleton className="h-10 w-44 rounded-2xl bg-indigo-200/60" />
+              </div>
+            </div>
           ) : (
             messages.map((m) => (
               <div
@@ -231,8 +244,13 @@ export function AssistantPage() {
 
           {askMutation.isPending && (
             <div className="flex flex-col items-start">
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-400 shadow-2xs">
-                Querying workspace analytics database...
+              <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500 shadow-2xs">
+                <span className="flex gap-1">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6] [animation-delay:-0.3s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6] [animation-delay:-0.15s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6]" />
+                </span>
+                <span>Querying workspace analytics database...</span>
               </div>
             </div>
           )}

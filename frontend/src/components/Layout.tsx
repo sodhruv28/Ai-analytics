@@ -24,6 +24,7 @@ import { useAuth } from "../context/AuthContext";
 import type { ChartSpec, ChatAskResponse, ConnectedAccount } from "../types/api";
 import { ChartRenderer } from "./ChartRenderer";
 import { PlatformBadge } from "./PlatformIcons";
+import { Skeleton } from "./Skeleton";
 import { TactiqsLogo } from "./TactiqsLogo";
 
 interface NavItem {
@@ -78,7 +79,7 @@ export function Layout() {
   const mainScrollRef = useRef<HTMLElement>(null);
   const drawerScrollRef = useRef<HTMLDivElement>(null);
 
-  const { data: accounts = [] } = useQuery<ConnectedAccount[]>({
+  const { data: accounts = [], isLoading: accountsLoading } = useQuery<ConnectedAccount[]>({
     queryKey: ["accounts"],
     queryFn: () => apiFetch<ConnectedAccount[]>("/api/v1/accounts"),
   });
@@ -313,7 +314,22 @@ export function Layout() {
             <div className="mx-2 mb-2 border-t border-slate-100" />
           )}
           <div className="space-y-1">
-            {accounts.length === 0 ? (
+            {accountsLoading ? (
+              [1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className={`flex items-center ${
+                    collapsed ? "justify-center px-2" : "justify-between px-2.5"
+                  } py-1.5`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Skeleton className="h-6 w-6 rounded-lg" />
+                    {!collapsed && <Skeleton className="h-3 w-16" />}
+                  </div>
+                  {!collapsed && <Skeleton className="h-2.5 w-12" />}
+                </div>
+              ))
+            ) : accounts.length === 0 ? (
               !collapsed && (
                 <Link
                   to="/settings"
@@ -567,8 +583,13 @@ export function Layout() {
 
               {askMutation.isPending && (
                 <div className="flex items-start">
-                  <div className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-400 shadow-2xs">
-                    Analyzing workspace metrics...
+                  <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-500 shadow-2xs">
+                    <span className="flex gap-1">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6] [animation-delay:-0.3s]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6] [animation-delay:-0.15s]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#5B5CE6]" />
+                    </span>
+                    <span>Analyzing workspace metrics...</span>
                   </div>
                 </div>
               )}

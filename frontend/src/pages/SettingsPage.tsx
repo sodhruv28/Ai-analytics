@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, UserPlus, X } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { PlatformBadge } from "../components/PlatformIcons";
+import { Skeleton } from "../components/Skeleton";
 import { useAuth } from "../context/AuthContext";
 import type { ConnectedAccount } from "../types/api";
 
@@ -145,9 +146,21 @@ export function SettingsPage() {
 
         <div className="space-y-2.5">
           {accountsLoading ? (
-            <p className="py-6 text-center text-xs text-slate-400">
-              Loading connected accounts...
-            </p>
+            [1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#FAFBFD] px-4 py-3"
+              >
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-7 w-7 rounded-lg" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-3.5 w-40" />
+                    <Skeleton className="h-2.5 w-28" />
+                  </div>
+                </div>
+                <Skeleton className="h-7 w-20 rounded-xl" />
+              </div>
+            ))
           ) : accounts.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
               No external accounts connected yet.
@@ -221,9 +234,18 @@ export function SettingsPage() {
 
         <div className="mb-5 space-y-2">
           {membersLoading ? (
-            <p className="py-4 text-center text-xs text-slate-400">
-              Loading members...
-            </p>
+            [1, 2].map((i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#FAFBFD] px-4 py-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-3.5 w-28" />
+                  <Skeleton className="h-3 w-36" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+            ))
           ) : members.length === 0 ? (
             <p className="py-4 text-center text-xs text-slate-400">
               No members found.

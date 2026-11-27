@@ -26,6 +26,11 @@ import {
 import { apiFetch } from "../api/client";
 import { PlatformBadge, formatCompact } from "../components/PlatformIcons";
 import { PostDetailModal } from "../components/PostDetailModal";
+import {
+  PlatformKpiCardSkeleton,
+  Skeleton,
+  TableRowsSkeleton,
+} from "../components/Skeleton";
 import type {
   ContentPerformanceResponse,
   EngagementSeriesResponse,
@@ -148,7 +153,7 @@ export function OverviewPage() {
     },
   });
 
-  const { data: contentData } = useQuery<ContentPerformanceResponse>({
+  const { data: contentData, isLoading: contentLoading } = useQuery<ContentPerformanceResponse>({
     queryKey: ["overview-content", platformFilter, startDate, endDate],
     queryFn: () => {
       const params = new URLSearchParams({
@@ -280,12 +285,10 @@ export function OverviewPage() {
       {/* Platform KPI Cards Row */}
       {overviewLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="h-36 animate-pulse rounded-2xl border border-slate-200/80 bg-white p-4"
-            />
-          ))}
+          <PlatformKpiCardSkeleton />
+          <PlatformKpiCardSkeleton />
+          <PlatformKpiCardSkeleton />
+          <PlatformKpiCardSkeleton />
         </div>
       ) : (
         <div className={`grid gap-4 ${kpiGridCols}`}>
@@ -424,8 +427,14 @@ export function OverviewPage() {
 
           <div className="h-[250px] w-full">
             {chartLoading ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                Loading engagement trend...
+              <div className="flex h-full items-end gap-2.5 rounded-xl border border-slate-100 bg-[#FAFBFD] px-4 pb-4 pt-8">
+                {[38, 62, 50, 82, 58, 72, 46, 88, 64, 76, 52, 80].map((pct, idx) => (
+                  <div
+                    key={idx}
+                    className="flex-1 animate-pulse rounded-t-md bg-slate-200/75"
+                    style={{ height: `${pct}%` }}
+                  />
+                ))}
               </div>
             ) : !engagementSeries || engagementSeries.series.length === 0 ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-400">
@@ -520,9 +529,18 @@ export function OverviewPage() {
 
           <div className="space-y-2.5">
             {postsLoading ? (
-              <p className="py-10 text-center text-xs text-slate-400">
-                Loading top posts...
-              </p>
+              [1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="flex items-center gap-3 rounded-xl border border-slate-100 bg-[#FAFBFD] p-2.5"
+                >
+                  <Skeleton className="h-7 w-7 shrink-0 rounded-lg" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Skeleton className="h-3 w-4/5" />
+                    <Skeleton className="h-2.5 w-1/2" />
+                  </div>
+                </div>
+              ))
             ) : topPosts.length === 0 ? (
               <p className="py-10 text-center text-xs text-slate-400">
                 No posts recorded for this range.
@@ -575,94 +593,127 @@ export function OverviewPage() {
             <span className="text-[11px] font-medium text-slate-400">Analyzed posts</span>
           </div>
 
-          <div className="flex items-baseline justify-between">
-            <div className="text-2xl font-bold text-slate-900">
-              {sentiment ? sentiment.total.toLocaleString() : "0"}
-            </div>
-            <span className="text-xs text-slate-400">Total posts</span>
-          </div>
-
-          {sentiment && sentiment.total > 0 ? (
-            <>
-              <div className="mt-3 flex h-2.5 w-full gap-1 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="rounded-full bg-emerald-500"
-                  style={{ width: `${sentiment.positive_pct ?? 0}%` }}
-                />
-                <div
-                  className="rounded-full bg-slate-300"
-                  style={{ width: `${sentiment.neutral_pct ?? 0}%` }}
-                />
-                <div
-                  className="rounded-full bg-rose-500"
-                  style={{ width: `${sentiment.negative_pct ?? 0}%` }}
-                />
+          {contentLoading ? (
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between">
+                <Skeleton className="h-7 w-16" />
+                <Skeleton className="h-3 w-14" />
               </div>
-
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Positive {sentiment.positive_pct ?? 0}%
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-slate-400" />
-                  Neutral {sentiment.neutral_pct ?? 0}%
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-rose-500" />
-                  Negative {sentiment.negative_pct ?? 0}%
-                </span>
+              <Skeleton className="h-2.5 w-full rounded-full" />
+              <div className="flex justify-between">
+                <Skeleton className="h-2.5 w-20" />
+                <Skeleton className="h-2.5 w-20" />
+                <Skeleton className="h-2.5 w-20" />
               </div>
-            </>
-          ) : (
-            <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-400">
-              No sentiment classifications recorded for this date range.
-            </p>
-          )}
-
-          {/* Content format breakdown rows */}
-          <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
-            {formatGroups.length === 0 ? (
-              <p className="text-xs text-slate-400">No format breakdown available.</p>
-            ) : (
-              formatGroups.slice(0, 3).map((g, idx) => {
-                const pctWidth = Math.max(
-                  8,
-                  Math.round(((g.total_engagements ?? 0) / maxFormatEng) * 100)
-                );
-                const barColors = ["bg-emerald-500", "bg-amber-500", "bg-sky-500"];
-                return (
-                  <div
-                    key={g.group}
-                    className="grid grid-cols-12 items-center gap-3 text-xs"
-                  >
-                    <div className="col-span-4 flex items-center gap-2 font-medium capitalize text-slate-700">
-                      {mediaBadge(g.group)}
-                      <span className="truncate">{g.group}</span>
+              <div className="space-y-3 border-t border-slate-100 pt-4">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="grid grid-cols-12 items-center gap-3">
+                    <div className="col-span-4 flex items-center gap-2">
+                      <Skeleton className="h-7 w-7 rounded-lg" />
+                      <Skeleton className="h-3 w-16" />
                     </div>
                     <div className="col-span-5">
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full ${barColors[idx % barColors.length]}`}
-                          style={{ width: `${pctWidth}%` }}
-                        />
-                      </div>
+                      <Skeleton className="h-2 w-full rounded-full" />
                     </div>
-                    <div className="col-span-3 flex items-center justify-end gap-2 text-right">
-                      <span className="font-semibold text-slate-800">
-                        {formatCompact(g.total_engagements)}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {g.aggregate_engagement_rate !== null
-                          ? `${g.aggregate_engagement_rate}%`
-                          : "—"}
-                      </span>
+                    <div className="col-span-3 flex justify-end">
+                      <Skeleton className="h-3 w-12" />
                     </div>
                   </div>
-                );
-              })
-            )}
-          </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-baseline justify-between">
+                <div className="text-2xl font-bold text-slate-900">
+                  {sentiment ? sentiment.total.toLocaleString() : "0"}
+                </div>
+                <span className="text-xs text-slate-400">Total posts</span>
+              </div>
+
+              {sentiment && sentiment.total > 0 ? (
+                <>
+                  <div className="mt-3 flex h-2.5 w-full gap-1 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="rounded-full bg-emerald-500"
+                      style={{ width: `${sentiment.positive_pct ?? 0}%` }}
+                    />
+                    <div
+                      className="rounded-full bg-slate-300"
+                      style={{ width: `${sentiment.neutral_pct ?? 0}%` }}
+                    />
+                    <div
+                      className="rounded-full bg-rose-500"
+                      style={{ width: `${sentiment.negative_pct ?? 0}%` }}
+                    />
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      Positive {sentiment.positive_pct ?? 0}%
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-slate-400" />
+                      Neutral {sentiment.neutral_pct ?? 0}%
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-rose-500" />
+                      Negative {sentiment.negative_pct ?? 0}%
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-400">
+                  No sentiment classifications recorded for this date range.
+                </p>
+              )}
+
+              {/* Content format breakdown rows */}
+              <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+                {formatGroups.length === 0 ? (
+                  <p className="text-xs text-slate-400">No format breakdown available.</p>
+                ) : (
+                  formatGroups.slice(0, 3).map((g, idx) => {
+                    const pctWidth = Math.max(
+                      8,
+                      Math.round(((g.total_engagements ?? 0) / maxFormatEng) * 100)
+                    );
+                    const barColors = ["bg-emerald-500", "bg-amber-500", "bg-sky-500"];
+                    return (
+                      <div
+                        key={g.group}
+                        className="grid grid-cols-12 items-center gap-3 text-xs"
+                      >
+                        <div className="col-span-4 flex items-center gap-2 font-medium capitalize text-slate-700">
+                          {mediaBadge(g.group)}
+                          <span className="truncate">{g.group}</span>
+                        </div>
+                        <div className="col-span-5">
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className={`h-full rounded-full ${barColors[idx % barColors.length]}`}
+                              style={{ width: `${pctWidth}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="col-span-3 flex items-center justify-end gap-2 text-right">
+                          <span className="font-semibold text-slate-800">
+                            {formatCompact(g.total_engagements)}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {g.aggregate_engagement_rate !== null
+                              ? `${g.aggregate_engagement_rate}%`
+                              : "—"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Platform Benchmark Table */}
@@ -695,7 +746,9 @@ export function OverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {rankedPlatforms.length === 0 ? (
+                {overviewLoading ? (
+                  <TableRowsSkeleton rows={3} cols={6} />
+                ) : rankedPlatforms.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-400">
                       No platform metrics available for this filter.
