@@ -1,0 +1,18 @@
+[project]
+name = "ai-analytics-backend"
+version = "0.1.0"
+description = "Unified FastAPI + PostgreSQL backend for AI Business Intelligence Dashboard & Chatbot"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+ignore = ["B008"]

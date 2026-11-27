@@ -1,0 +1,263 @@
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import decrypt_secret, encrypt_secret
+from app.models.analytics import (
+    AccountDailySnapshot,
+    ConnectedAccount,
+    GA4DailyMetric,
+    PlatformType,
+    SocialPost,
+)
+from app.services import analytics_engine
+
+
+async def _register_user(client: AsyncClient, email: str, workspace_name: str) -> dict:
+    resp = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "full_name": "Test Admin",
+            "password": "StrongPassword123!",
+            "workspace_name": workspace_name,
+            "workspace_type": "company",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_health_and_auth_flow(client: AsyncClient):
+    health = await client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+    tokens = await _register_user(client, "founder@company.com", "My Company")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "founder@company.com"
+    assert me.json()["workspace_name"] == "My Company"
+    assert me.json()["role"] == "admin"
+
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "founder@company.com", "password": "StrongPassword123!"},
+    )
+    assert login.status_code == 200
+    assert "access_token" in login.json()
+
+    refreshed = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert refreshed.status_code == 200
+    assert "access_token" in refreshed.json()
+
+
+@pytest.mark.asyncio
+async def test_workspace_isolation_and_encrypted_tokens(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("ALLOW_PUBLIC_REGISTRATION", "true")
+    cipher = encrypt_secret("super-secret-oauth-token")
+    assert cipher != "super-secret-oauth-token"
+    assert decrypt_secret(cipher) == "super-secret-oauth-token"
+
+    tokens_a = await _register_user(client, "a@companya.com", "Company A")
+    tokens_b = await _register_user(client, "b@companyb.com", "Company B")
+
+    headers_a = {"Authorization": f"Bearer {tokens_a['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {tokens_b['access_token']}"}
+
+    create_acc = await client.post(
+        "/api/v1/accounts",
+        headers=headers_a,
+        json={
+            "platform": "instagram",
+            "external_account_id": "ig_12345",
+            "display_name": "Company A IG",
+            "access_token": "raw-meta-secret-token",
+        },
+    )
+    assert create_acc.status_code == 201
+
+    # Stored token in DB must be encrypted, never plaintext
+    db_acc = (await db_session.execute(select(ConnectedAccount))).scalar_one()
+    assert db_acc.encrypted_access_token != "raw-meta-secret-token"
+    assert decrypt_secret(db_acc.encrypted_access_token) == "raw-meta-secret-token"
+
+    # Company B must NOT see Company A's account
+    list_b = await client.get("/api/v1/accounts", headers=headers_b)
+    assert list_b.status_code == 200
+    assert list_b.json() == []
+
+
+@pytest.mark.asyncio
+async def test_analytics_kpis_viral_outliers_and_chat(client: AsyncClient, db_session: AsyncSession):
+    tokens = await _register_user(client, "ops@company.com", "Ops Co")
+    wid = UUID(tokens["workspace_id"])
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    acc = ConnectedAccount(
+        workspace_id=wid,
+        platform=PlatformType.INSTAGRAM,
+        external_account_id="ig_999",
+        display_name="Ops IG",
+        encrypted_access_token=encrypt_secret("tok"),
+    )
+    db_session.add(acc)
+    await db_session.flush()
+
+    today = date.today()
+    # Two days of snapshots -> overview should use latest follower count (1250), not sum (2450)
+    db_session.add_all(
+        [
+            AccountDailySnapshot(
+                workspace_id=wid,
+                account_id=acc.id,
+                platform=PlatformType.INSTAGRAM,
+                snapshot_date=today - timedelta(days=1),
+                followers_count=1200,
+            ),
+            AccountDailySnapshot(
+                workspace_id=wid,
+                account_id=acc.id,
+                platform=PlatformType.INSTAGRAM,
+                snapshot_date=today,
+                followers_count=1250,
+            ),
+        ]
+    )
+
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            SocialPost(
+                workspace_id=wid,
+                account_id=acc.id,
+                platform=PlatformType.INSTAGRAM,
+                external_post_id="p1",
+                published_at=now - timedelta(days=5),
+                media_type="image",
+                caption="Normal post #update",
+                likes=50,
+                comments=5,
+                views=1000,
+                reach=900,
+                engagement_rate=6.11,
+                ai_topic="brand_update",
+            ),
+            SocialPost(
+                workspace_id=wid,
+                account_id=acc.id,
+                platform=PlatformType.INSTAGRAM,
+                external_post_id="p2",
+                published_at=now - timedelta(days=3),
+                media_type="image",
+                caption="Normal post 2",
+                likes=60,
+                comments=4,
+                views=1000,
+                reach=950,
+                engagement_rate=6.74,
+                ai_topic="brand_update",
+            ),
+            SocialPost(
+                workspace_id=wid,
+                account_id=acc.id,
+                platform=PlatformType.INSTAGRAM,
+                external_post_id="p3",
+                published_at=now - timedelta(days=1),
+                media_type="reel",
+                caption="Product launch reel #launch",
+                likes=900,
+                comments=120,
+                shares=80,
+                views=15000,
+                reach=12000,
+                engagement_rate=9.17,
+                ai_topic="product_launch",
+            ),
+        ]
+    )
+    db_session.add(
+        GA4DailyMetric(
+            workspace_id=wid,
+            account_id=acc.id,
+            metric_date=today,
+            sessions=420,
+            total_users=350,
+            new_users=210,
+            page_views=980,
+        )
+    )
+    await db_session.flush()
+    await analytics_engine.recompute_viral_scores(db_session, wid, acc.id)
+    await db_session.commit()
+
+    overview = await client.get("/api/v1/analytics/overview", headers=headers)
+    assert overview.status_code == 200
+    body = overview.json()
+    assert body["total_followers"] == 1250
+    assert body["total_views"] == 17000
+    assert body["total_posts"] == 3
+    assert body["website_sessions"] == 420
+    assert body["best_platform"] == "instagram"
+
+    viral = await client.get("/api/v1/analytics/viral?threshold_multiplier=2.0", headers=headers)
+    assert viral.status_code == 200
+    assert viral.json()["outlier_count"] == 1
+    assert viral.json()["posts"][0]["viral_score"] == 12.63
+
+    chat_resp = await client.post(
+        "/api/v1/chat/ask",
+        headers=headers,
+        json={"question": "Show me overall company performance"},
+    )
+    assert chat_resp.status_code == 200
+    chat_data = chat_resp.json()
+    assert "1250 followers" in chat_data["answer"]
+    assert chat_data["chart_spec"]["type"] == "bar"
+
+
+@pytest.mark.asyncio
+async def test_excel_upload_currency_parsing_and_query(client: AsyncClient):
+    tokens = await _register_user(client, "finance@company.com", "Finance Co")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    csv_bytes = (
+        'Month,Department,Revenue,Leads\n'
+        'July,Marketing,"₹4.5L",120\n'
+        'August,Marketing,"₹5.5L",145\n'
+        'August,Sales,"₹2,00,000",80\n'
+    ).encode()
+
+    upload = await client.post(
+        "/api/v1/excel/upload",
+        headers=headers,
+        files={"file": ("monthly_kpis.csv", csv_bytes, "text/csv")},
+        data={"name": "Monthly KPIs", "category": "finance"},
+    )
+    assert upload.status_code == 201, upload.text
+    dataset = upload.json()
+    assert dataset["row_count"] == 3
+    assert dataset["summary_stats"]["numeric_sums"]["Revenue"] == 1200000.0
+    assert dataset["summary_stats"]["numeric_sums"]["Leads"] == 345.0
+
+    query = await client.post(
+        f"/api/v1/excel/datasets/{dataset['id']}/query",
+        headers=headers,
+        json={"group_by": "Department", "metric_column": "Revenue", "aggregation": "sum"},
+    )
+    assert query.status_code == 200
+    rows = query.json()["rows"]
+    assert rows[0]["Department"] == "Marketing"
+    assert rows[0]["Revenue"] == 1000000.0
