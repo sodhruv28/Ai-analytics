@@ -1,14 +1,26 @@
+import json
 import logging
 from functools import lru_cache
+from typing import Annotated
 
 from cryptography.fernet import Fernet
-from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
 DEV_SECRET_PLACEHOLDER = "dev-change-me-to-a-long-random-secret-key-at-least-32-chars"
 DEV_ENCRYPTION_PLACEHOLDER = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+
+def normalize_database_url(url: str) -> str:
+    """Convert Render/standard postgres:// or postgresql:// URLs to psycopg3 dialect."""
+    trimmed = url.strip()
+    if trimmed.startswith("postgres://"):
+        return "postgresql+psycopg://" + trimmed[len("postgres://") :]
+    if trimmed.startswith("postgresql://"):
+        return "postgresql+psycopg://" + trimmed[len("postgresql://") :]
+    return trimmed
 
 
 class Settings(BaseSettings):
@@ -20,11 +32,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "AI Business Intelligence API"
+    APP_NAME: str = "Tactiqs BI API"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
-    CORS_ORIGINS: list[str] = Field(
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: [
             "http://localhost:5173",
             "http://localhost:3000",
@@ -62,6 +74,25 @@ class Settings(BaseSettings):
     LINKEDIN_REDIRECT_URI: str = "http://localhost:8000/api/v1/accounts/oauth/linkedin/callback"
     LINKEDIN_API_VERSION: str = "202510"
     MAX_EXCEL_UPLOAD_MB: int = 10
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _normalize_db_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_database_url(value)
+        return value
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                return json.loads(raw)
+            return [origin.strip() for origin in raw.split(",") if origin.strip()]
+        return value
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":

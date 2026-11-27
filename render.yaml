@@ -1,0 +1,38 @@
+databases:
+  - name: tactiqs-db
+    databaseName: ai_analytics
+    user: tactiqs
+    plan: free
+
+services:
+  - type: web
+    name: tactiqs-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: ALLOW_PUBLIC_REGISTRATION
+        value: "false"
+      - key: ENABLE_SCHEDULER
+        value: "false"
+      - key: CORS_ORIGINS
+        value: '["https://tactiqs.netlify.app","http://localhost:5173"]'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tactiqs-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
