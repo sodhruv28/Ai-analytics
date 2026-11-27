@@ -1,6 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, UserPlus, X } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  Plus,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { apiFetch } from "../api/client";
 import { PlatformBadge } from "../components/PlatformIcons";
 import { Skeleton } from "../components/Skeleton";
@@ -22,6 +32,57 @@ interface SyncJobResponse {
   error_message: string | null;
 }
 
+type ConnectPlatform = "instagram" | "facebook" | "linkedin" | "ga4";
+
+const PLATFORM_HELP: Record<
+  ConnectPlatform,
+  {
+    label: string;
+    idLabel: string;
+    idPlaceholder: string;
+    namePlaceholder: string;
+    tokenLabel: string;
+    guide: string;
+  }
+> = {
+  instagram: {
+    label: "Instagram",
+    idLabel: "Instagram Business Account ID",
+    idPlaceholder: "e.g. 17841405793187218",
+    namePlaceholder: "e.g. @company_official",
+    tokenLabel: "Meta Graph API Access Token",
+    guide:
+      "Find your IG Business Account ID in Meta Business Suite / Graph API Explorer and use a token with instagram_basic & instagram_manage_insights.",
+  },
+  facebook: {
+    label: "Facebook",
+    idLabel: "Facebook Page ID",
+    idPlaceholder: "e.g. 104259182741002",
+    namePlaceholder: "e.g. Company Facebook Page",
+    tokenLabel: "Facebook Page Access Token",
+    guide:
+      "Find your numeric Page ID under Page → About → Page Transparency and use a Page token with pages_show_list & pages_read_engagement.",
+  },
+  linkedin: {
+    label: "LinkedIn",
+    idLabel: "LinkedIn Organization ID (or URN)",
+    idPlaceholder: "e.g. 98765432 or urn:li:organization:98765432",
+    namePlaceholder: "e.g. Company LinkedIn",
+    tokenLabel: "LinkedIn OAuth Access Token",
+    guide:
+      "Use the numeric Company Page ID from your LinkedIn Admin URL and an OAuth token with Community Management API scopes (rw_organization_admin, r_organization_social).",
+  },
+  ga4: {
+    label: "Google Analytics 4",
+    idLabel: "GA4 Property ID",
+    idPlaceholder: "e.g. 345678901",
+    namePlaceholder: "e.g. Company Website GA4",
+    tokenLabel: "Google OAuth Access Token",
+    guide:
+      "Copy your numeric Property ID from GA4 Admin → Property Details and provide an OAuth access token with analytics.readonly scope.",
+  },
+};
+
 export function SettingsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -37,6 +98,26 @@ export function SettingsPage() {
     text: string;
   } | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Connect Account Modal State
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connPlatform, setConnPlatform] = useState<ConnectPlatform>("instagram");
+  const [connExternalId, setConnExternalId] = useState("");
+  const [connDisplayName, setConnDisplayName] = useState("");
+  const [connAccessToken, setConnAccessToken] = useState("");
+  const [connRefreshToken, setConnRefreshToken] = useState("");
+  const [showConnToken, setShowConnToken] = useState(false);
+  const [syncOnConnect, setSyncOnConnect] = useState(true);
+
+  useEffect(() => {
+    if (!connectOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConnectOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [connectOpen]);
 
   const { data: accounts = [], isLoading: accountsLoading } = useQuery<ConnectedAccount[]>({
     queryKey: ["accounts"],
@@ -47,6 +128,14 @@ export function SettingsPage() {
     queryKey: ["members"],
     queryFn: () => apiFetch<MemberItem[]>("/api/v1/workspaces/members"),
   });
+
+  const invalidateAnalytics = () => {
+    void qc.invalidateQueries({ queryKey: ["accounts"] });
+    void qc.invalidateQueries({ queryKey: ["overview"] });
+    void qc.invalidateQueries({ queryKey: ["posts"] });
+    void qc.invalidateQueries({ queryKey: ["top-posts"] });
+    void qc.invalidateQueries({ queryKey: ["website"] });
+  };
 
   const syncMutation = useMutation({
     mutationFn: (accountId: string) =>
@@ -65,10 +154,7 @@ export function SettingsPage() {
             ? res.error_message || "Account sync failed."
             : `Sync completed: ${res.records_synced.toLocaleString()} records processed.`,
       });
-      void qc.invalidateQueries({ queryKey: ["accounts"] });
-      void qc.invalidateQueries({ queryKey: ["overview"] });
-      void qc.invalidateQueries({ queryKey: ["posts"] });
-      void qc.invalidateQueries({ queryKey: ["top-posts"] });
+      invalidateAnalytics();
     },
     onError: (err: Error) => {
       setSyncNotice({
@@ -78,6 +164,90 @@ export function SettingsPage() {
     },
     onSettled: () => {
       setSyncingId(null);
+    },
+  });
+
+  const connectMutation = useMutation({
+    mutationFn: async () => {
+      const account = await apiFetch<ConnectedAccount>("/api/v1/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          platform: connPlatform,
+          external_account_id: connExternalId.trim(),
+          display_name:
+            connDisplayName.trim() || `${PLATFORM_HELP[connPlatform].label} Account`,
+          access_token: connAccessToken.trim(),
+          refresh_token: connRefreshToken.trim(),
+        }),
+      });
+      if (!syncOnConnect) {
+        return { account, syncJob: null as SyncJobResponse | null };
+      }
+      try {
+        const syncJob = await apiFetch<SyncJobResponse>(
+          `/api/v1/accounts/${account.id}/sync`,
+          { method: "POST" }
+        );
+        return { account, syncJob };
+      } catch (err) {
+        return {
+          account,
+          syncJob: {
+            id: "",
+            account_id: account.id,
+            status: "failed",
+            records_synced: 0,
+            error_message:
+              err instanceof Error ? err.message : "Initial sync failed",
+          },
+        };
+      }
+    },
+    onSuccess: ({ account, syncJob }) => {
+      setConnectOpen(false);
+      setConnExternalId("");
+      setConnDisplayName("");
+      setConnAccessToken("");
+      setConnRefreshToken("");
+      if (!syncJob) {
+        setSyncNotice({
+          type: "success",
+          text: `Connected ${account.display_name}. Click Sync Now when ready to pull metrics.`,
+        });
+      } else if (syncJob.status === "failed") {
+        setSyncNotice({
+          type: "error",
+          text: `Connected ${account.display_name}, but initial sync returned: ${
+            syncJob.error_message || "Sync failed"
+          }`,
+        });
+      } else {
+        setSyncNotice({
+          type: "success",
+          text: `Connected ${account.display_name} and synced ${syncJob.records_synced.toLocaleString()} records.`,
+        });
+      }
+      invalidateAnalytics();
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (accountId: string) =>
+      apiFetch<void>(`/api/v1/accounts/${accountId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setConfirmDeleteId(null);
+      setSyncNotice({
+        type: "success",
+        text: "Account disconnected from workspace.",
+      });
+      invalidateAnalytics();
+    },
+    onError: (err: Error) => {
+      setConfirmDeleteId(null);
+      setSyncNotice({
+        type: "error",
+        text: err.message || "Unable to disconnect account.",
+      });
     },
   });
 
@@ -100,6 +270,13 @@ export function SettingsPage() {
     addMemberMutation.mutate();
   };
 
+  const onConnectSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    connectMutation.mutate();
+  };
+
+  const activeGuide = PLATFORM_HELP[connPlatform];
+
   return (
     <div className="space-y-6">
       <div>
@@ -107,19 +284,40 @@ export function SettingsPage() {
           Workspace Settings
         </h1>
         <p className="mt-0.5 text-xs text-slate-400">
-          Manage connected social/GA4 accounts and internal team access
+          Connect company social/GA4 accounts, trigger syncs, and manage team access
         </p>
       </div>
 
       {/* Connected Accounts */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Connected Accounts ({accounts.length})
-          </h3>
-          {!isAdmin && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Connected Accounts ({accounts.length})
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              No live API keys yet?{" "}
+              <Link to="/excel" className="font-medium text-[#5B5CE6] hover:underline">
+                Upload Excel or CSV exports in Excel Hub
+              </Link>
+              .
+            </p>
+          </div>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={() => {
+                connectMutation.reset();
+                setConnectOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5B5CE6] px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4B4CD6]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Connect Account
+            </button>
+          ) : (
             <span className="text-[11px] text-slate-400">
-              Admin role required to trigger sync
+              Admin role required to connect or sync accounts
             </span>
           )}
         </div>
@@ -162,12 +360,22 @@ export function SettingsPage() {
               </div>
             ))
           ) : accounts.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
-              No external accounts connected yet.
-            </p>
+            <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center">
+              <p className="text-xs font-medium text-slate-500">
+                No external accounts connected yet.
+              </p>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Click Connect Account above to add Instagram, Facebook, LinkedIn, or GA4, or{" "}
+                <Link to="/excel" className="font-medium text-[#5B5CE6] hover:underline">
+                  upload a spreadsheet
+                </Link>
+                .
+              </p>
+            </div>
           ) : (
             accounts.map((acc) => {
               const isRowSyncing = syncingId === acc.id && syncMutation.isPending;
+              const isConfirmingDelete = confirmDeleteId === acc.id;
               const badgeColor =
                 acc.status === "connected"
                   ? "bg-emerald-50 text-emerald-700"
@@ -193,7 +401,7 @@ export function SettingsPage() {
                         </span>
                       </div>
                       <div className="text-[11px] capitalize text-slate-400">
-                        {acc.platform} ·{" "}
+                        {acc.platform} · ID: {acc.external_account_id} ·{" "}
                         {acc.last_synced_at
                           ? `Last synced ${new Date(acc.last_synced_at).toLocaleString()}`
                           : "Never synced"}
@@ -207,17 +415,49 @@ export function SettingsPage() {
                   </div>
 
                   {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => syncMutation.mutate(acc.id)}
-                      disabled={syncMutation.isPending}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${isRowSyncing ? "animate-spin" : ""}`}
-                      />
-                      {isRowSyncing ? "Syncing..." : "Sync Now"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => syncMutation.mutate(acc.id)}
+                        disabled={syncMutation.isPending}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${isRowSyncing ? "animate-spin" : ""}`}
+                        />
+                        {isRowSyncing ? "Syncing..." : "Sync Now"}
+                      </button>
+
+                      {isConfirmingDelete ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => deleteMutation.mutate(acc.id)}
+                            disabled={deleteMutation.isPending}
+                            className="rounded-xl bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                          >
+                            {deleteMutation.isPending ? "Removing..." : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(acc.id)}
+                          title="Disconnect account"
+                          aria-label={`Disconnect ${acc.display_name}`}
+                          className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -333,6 +573,194 @@ export function SettingsPage() {
           </form>
         )}
       </div>
+
+      {/* Connect Account Modal */}
+      {connectOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
+          onClick={() => setConnectOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-label="Connect social or GA4 account"
+            className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Connect Social or GA4 Account
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Tokens are encrypted at rest with Fernet before saving
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConnectOpen(false)}
+                aria-label="Close modal"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={onConnectSubmit}
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5"
+            >
+              {/* Platform Selector */}
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Platform
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["instagram", "facebook", "linkedin", "ga4"] as ConnectPlatform[]).map(
+                    (plat) => {
+                      const active = connPlatform === plat;
+                      return (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() => {
+                            setConnPlatform(plat);
+                            connectMutation.reset();
+                          }}
+                          className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
+                            active
+                              ? "border-[#5B5CE6] bg-[#EEF0FF] text-[#5B5CE6]"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <PlatformBadge platform={plat} size="sm" />
+                          <span>{PLATFORM_HELP[plat].label}</span>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              {/* Platform Guide Tip */}
+              <div className="rounded-xl border border-indigo-100 bg-[#F8F9FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600">
+                {activeGuide.guide}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {activeGuide.idLabel}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={connExternalId}
+                  onChange={(e) => setConnExternalId(e.target.value)}
+                  placeholder={activeGuide.idPlaceholder}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#5B5CE6]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={connDisplayName}
+                  onChange={(e) => setConnDisplayName(e.target.value)}
+                  placeholder={activeGuide.namePlaceholder}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#5B5CE6]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {activeGuide.tokenLabel}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showConnToken ? "text" : "password"}
+                    required
+                    value={connAccessToken}
+                    onChange={(e) => setConnAccessToken(e.target.value)}
+                    placeholder="Paste API / OAuth access token"
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-3 pr-9 text-xs text-slate-900 outline-none focus:border-[#5B5CE6]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConnToken((v) => !v)}
+                    aria-label={showConnToken ? "Hide token" : "Show token"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showConnToken ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Refresh Token <span className="font-normal text-slate-400">(optional)</span>
+                </label>
+                <input
+                  type="password"
+                  value={connRefreshToken}
+                  onChange={(e) => setConnRefreshToken(e.target.value)}
+                  placeholder="Optional OAuth refresh token"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#5B5CE6]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={syncOnConnect}
+                  onChange={(e) => setSyncOnConnect(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-[#5B5CE6] focus:ring-[#5B5CE6]"
+                />
+                <span>Sync metrics immediately after connecting</span>
+              </label>
+
+              {connectMutation.isError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {(connectMutation.error as Error).message}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <Link
+                  to="/excel"
+                  onClick={() => setConnectOpen(false)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#5B5CE6]"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Use Excel/CSV instead
+                </Link>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConnectOpen(false)}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={connectMutation.isPending}
+                    className="rounded-xl bg-[#5B5CE6] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#4B4CD6] disabled:opacity-50"
+                  >
+                    {connectMutation.isPending ? "Connecting..." : "Save & Connect"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
