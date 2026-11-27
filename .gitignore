@@ -19,6 +19,7 @@ build/
 # Node / Frontend (future)
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # Logs & local DB
 *.log

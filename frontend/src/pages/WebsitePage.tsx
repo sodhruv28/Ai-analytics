@@ -1,134 +1,199 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Globe, MousePointerClick, TrendingUp, Users } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ChartRenderer } from "../components/ChartRenderer";
-import { KpiCard } from "../components/KpiCard";
-import type { WebsiteAnalyticsResponse } from "../types/api";
+import { KpiCard, formatMetric } from "../components/KpiCard";
+import type { ChartSpec, WebsiteAnalyticsResponse } from "../types/api";
 
 export function WebsitePage() {
   const [granularity, setGranularity] = useState<"daily" | "weekly" | "monthly">("daily");
 
-  const query = useQuery({
-    queryKey: ["website-analytics", granularity],
+  const { data, isLoading } = useQuery<WebsiteAnalyticsResponse>({
+    queryKey: ["website", granularity],
     queryFn: () =>
-      apiFetch<WebsiteAnalyticsResponse>(`/api/v1/analytics/website?granularity=${granularity}`),
+      apiFetch<WebsiteAnalyticsResponse>(
+        `/api/v1/analytics/website?granularity=${granularity}`
+      ),
   });
 
-  if (query.isLoading) {
-    return <div className="text-sm text-slate-500">Loading GA4 website analytics...</div>;
-  }
-  if (query.error) {
-    return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-        {(query.error as Error).message}
-      </div>
-    );
-  }
+  const totals = data?.totals;
 
-  const data = query.data!;
+  const trafficChart: ChartSpec = {
+    type: "line",
+    title: "Sessions & Active Users",
+    xKey: "period",
+    yKeys: ["sessions", "active_users"],
+    data: data?.daily_series ?? [],
+  };
+
+  const channelChart: ChartSpec = {
+    type: "bar",
+    title: "Sessions by Acquisition Channel",
+    xKey: "channel",
+    yKeys: ["sessions", "engaged_sessions"],
+    data: data?.channels ?? [],
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Website Analytics (GA4)</h1>
-          <p className="text-xs text-slate-400">
-            {data.start_date} to {data.end_date}
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Website Analytics (GA4)
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Sessions, acquisition channels, engagement rate, and top landing pages
           </p>
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
-          {(["daily", "weekly", "monthly"] as const).map((g) => (
-            <button
-              key={g}
-              onClick={() => setGranularity(g)}
-              className={`rounded-lg px-3 py-1.5 font-medium capitalize ${
-                granularity === g ? "bg-[#EEF0FF] text-[#4F46E5]" : "text-slate-500"
-              }`}
-            >
-              {g}
-            </button>
+
+        <select
+          value={granularity}
+          onChange={(e) =>
+            setGranularity(e.target.value as "daily" | "weekly" | "monthly")
+          }
+          aria-label="Time granularity"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs outline-none focus:border-[#5B5CE6]"
+        >
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </div>
+
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="h-24 animate-pulse rounded-2xl border border-slate-200/80 bg-white p-4"
+            />
           ))}
         </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <KpiCard
+            label="Active Users"
+            value={totals?.active_users}
+            icon={<Users className="h-4 w-4" />}
+          />
+          <KpiCard
+            label="Sessions"
+            value={totals?.sessions}
+            icon={<Globe className="h-4 w-4" />}
+          />
+          <KpiCard
+            label="Page Views"
+            value={totals?.page_views}
+            icon={<MousePointerClick className="h-4 w-4" />}
+          />
+          <KpiCard
+            label="Conversions"
+            value={totals?.conversions}
+            icon={<TrendingUp className="h-4 w-4" />}
+          />
+          <KpiCard
+            label="Engagement Rate"
+            value={
+              totals?.engagement_rate !== null && totals?.engagement_rate !== undefined
+                ? Number((totals.engagement_rate * 100).toFixed(1))
+                : null
+            }
+            suffix="%"
+          />
+        </div>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartRenderer spec={trafficChart} />
+        <ChartRenderer spec={channelChart} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <KpiCard label="Active Users" value={data.totals.active_users} />
-        <KpiCard label="Sessions" value={data.totals.sessions} />
-        <KpiCard label="Engaged Sessions" value={data.totals.engaged_sessions} />
-        <KpiCard label="Engagement Rate" value={data.totals.engagement_rate} suffix="%" />
-        <KpiCard label="Page Views" value={data.totals.page_views} />
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ChartRenderer
-          spec={{
-            type: "line",
-            title: `Sessions & Page Views (${granularity})`,
-            xKey: "period",
-            yKeys: ["sessions", "page_views"],
-            data: data.daily_series as unknown as Array<Record<string, unknown>>,
-          }}
-        />
-        <ChartRenderer
-          spec={{
-            type: "bar",
-            title: "Traffic Channels (Sessions vs Engaged Sessions)",
-            xKey: "channel",
-            yKeys: ["sessions", "engaged_sessions"],
-            data: data.channels as unknown as Array<Record<string, unknown>>,
-          }}
-        />
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
+        {/* Traffic Sources Table */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">Traffic Source / Medium</h2>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-100 text-[10px] font-semibold uppercase text-slate-400">
-              <tr>
-                <th className="py-2">Source / Medium</th>
-                <th className="py-2">Channel</th>
-                <th className="py-2 text-right">Sessions</th>
-                <th className="py-2 text-right">ER %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.traffic_sources.map((s) => (
-                <tr key={s.source_medium}>
-                  <td className="py-2.5 font-medium text-slate-800">{s.source_medium}</td>
-                  <td className="py-2.5 text-slate-500">{s.channel}</td>
-                  <td className="py-2.5 text-right text-slate-700">{s.sessions.toLocaleString()}</td>
-                  <td className="py-2.5 text-right font-medium text-emerald-600">
-                    {s.engagement_rate !== null ? `${s.engagement_rate}%` : "Unavailable"}
-                  </td>
+          <h3 className="mb-4 text-sm font-semibold text-slate-900">Traffic Sources</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-3">Source / Medium</th>
+                  <th className="py-2 pr-3 text-right">Sessions</th>
+                  <th className="py-2 text-right">Eng. Rate</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {!data || data.traffic_sources.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-8 text-center text-slate-400">
+                      No traffic source data recorded for this window.
+                    </td>
+                  </tr>
+                ) : (
+                  data.traffic_sources.map((src) => (
+                    <tr
+                      key={src.source_medium}
+                      className="border-b border-slate-50 last:border-0"
+                    >
+                      <td className="py-2.5 pr-3 font-medium text-slate-800">
+                        {src.source_medium}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right text-slate-700">
+                        {formatMetric(src.sessions)}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold text-[#5B5CE6]">
+                        {src.engagement_rate !== null
+                          ? `${(src.engagement_rate * 100).toFixed(1)}%`
+                          : "Unavailable"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
+        {/* Landing Pages Table */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">Top Landing Pages</h2>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-100 text-[10px] font-semibold uppercase text-slate-400">
-              <tr>
-                <th className="py-2">Landing Page</th>
-                <th className="py-2 text-right">Page Views</th>
-                <th className="py-2 text-right">Sessions</th>
-                <th className="py-2 text-right">Active Users</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.landing_pages.map((pg) => (
-                <tr key={pg.landing_page}>
-                  <td className="py-2.5 font-mono font-medium text-[#4F46E5]">{pg.landing_page}</td>
-                  <td className="py-2.5 text-right text-slate-700">{pg.page_views.toLocaleString()}</td>
-                  <td className="py-2.5 text-right text-slate-700">{pg.sessions.toLocaleString()}</td>
-                  <td className="py-2.5 text-right text-slate-700">{pg.active_users.toLocaleString()}</td>
+          <h3 className="mb-4 text-sm font-semibold text-slate-900">Top Landing Pages</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-3">Page Path</th>
+                  <th className="py-2 pr-3 text-right">Page Views</th>
+                  <th className="py-2 text-right">Sessions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {!data || data.landing_pages.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-8 text-center text-slate-400">
+                      No landing page data recorded for this window.
+                    </td>
+                  </tr>
+                ) : (
+                  data.landing_pages.map((lp) => (
+                    <tr
+                      key={lp.landing_page}
+                      className="border-b border-slate-50 last:border-0"
+                    >
+                      <td className="max-w-xs truncate py-2.5 pr-3 font-mono text-xs text-slate-700">
+                        {lp.landing_page}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right text-slate-700">
+                        {formatMetric(lp.page_views)}
+                      </td>
+                      <td className="py-2.5 text-right text-slate-700">
+                        {formatMetric(lp.sessions)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

@@ -1,300 +1,606 @@
-import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  BarChart2,
   Bot,
   FileSpreadsheet,
-  FileText,
   Film,
   Globe,
-  Layers,
-  LayoutGrid,
+  Images,
+  LayoutDashboard,
   LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send,
   Settings,
+  Share2,
+  Sparkles,
+  SquarePen,
   X,
 } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-import type { ChatAskResponse, ConnectedAccount } from "../types/api";
+import type { ChartSpec, ChatAskResponse, ConnectedAccount } from "../types/api";
 import { ChartRenderer } from "./ChartRenderer";
 import { PlatformBadge } from "./PlatformIcons";
 
-const mainNav = [
-  { to: "/", label: "Dashboard", icon: LayoutGrid },
-  { to: "/social", label: "Analytics", icon: BarChart2 },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  end?: boolean;
+}
+
+const mainNav: NavItem[] = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/social", label: "Social Media", icon: Share2 },
   { to: "/website", label: "Website (GA4)", icon: Globe },
   { to: "/excel", label: "Excel Hub", icon: FileSpreadsheet },
-  { to: "/assistant", label: "AI Assistant", icon: Bot, badge: "AI" },
+  { to: "/assistant", label: "AI Assistant", icon: Sparkles },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
 const contentNav = [
-  { to: "/social?type=post", label: "Post", icon: FileText, match: "type=post" },
-  { to: "/social?type=reel", label: "Reels & Videos", icon: Film, match: "type=reel" },
-  { to: "/social?type=carousel", label: "Carousels", icon: Layers, match: "type=carousel" },
+  { to: "/social?type=post", typeKey: "post", label: "Post", icon: SquarePen },
+  { to: "/social?type=reel", typeKey: "reel", label: "Reels & Videos", icon: Film },
+  { to: "/social?type=carousel", typeKey: "carousel", label: "Carousels", icon: Images },
 ];
 
-const platformLabel: Record<string, string> = {
-  instagram: "Instagram",
-  facebook: "Facebook",
-  linkedin: "LinkedIn",
-  ga4: "Google Analytics",
-};
+interface DrawerMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  chart_spec?: ChartSpec | null;
+  isError?: boolean;
+}
+
+const DRAWER_STARTERS = [
+  "Which platform has the highest engagement rate?",
+  "Summarize my top performing content formats",
+  "How did website traffic trend this month?",
+];
 
 export function Layout() {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [quickPrompt, setQuickPrompt] = useState("");
-  const [quickSessionId, setQuickSessionId] = useState<string | null>(null);
-  const [quickLoading, setQuickLoading] = useState(false);
-  const [quickResult, setQuickResult] = useState<ChatAskResponse | null>(null);
-  const [quickError, setQuickError] = useState<string | null>(null);
+  const navigate = useNavigate();
 
-  const accountsQuery = useQuery({
-    queryKey: ["sidebar-accounts"],
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [quickQuestion, setQuickQuestion] = useState("");
+  const [drawerSessionId, setDrawerSessionId] = useState<string | null>(null);
+  const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
+
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const drawerScrollRef = useRef<HTMLDivElement>(null);
+
+  const { data: accounts = [] } = useQuery<ConnectedAccount[]>({
+    queryKey: ["accounts"],
     queryFn: () => apiFetch<ConnectedAccount[]>("/api/v1/accounts"),
   });
 
-  async function handleQuickAsk(e: React.FormEvent) {
-    e.preventDefault();
-    if (!quickPrompt.trim() || quickLoading) return;
-    setQuickLoading(true);
-    setQuickError(null);
-    try {
-      const resp = await apiFetch<ChatAskResponse>("/api/v1/chat/ask", {
-        method: "POST",
-        body: JSON.stringify({ question: quickPrompt.trim(), session_id: quickSessionId }),
-      });
-      setQuickSessionId(resp.session_id);
-      setQuickResult(resp);
-      setQuickPrompt("");
-    } catch (err) {
-      setQuickError(err instanceof Error ? err.message : "Failed to ask assistant");
-    } finally {
-      setQuickLoading(false);
-    }
-  }
+  // Reset main scroll position on route or query-filter change and close mobile drawer.
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+    setMobileNavOpen(false);
+  }, [location.pathname, location.search]);
 
-  const initials = (user?.full_name || "CO")
+  // Close overlays on Escape key press.
+  useEffect(() => {
+    if (!drawerOpen && !mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDrawerOpen(false);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, mobileNavOpen]);
+
+  // Keep Copilot drawer scrolled to newest turn.
+  useEffect(() => {
+    if (drawerOpen) {
+      drawerScrollRef.current?.scrollTo({
+        top: drawerScrollRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+  }, [drawerMessages, drawerOpen]);
+
+  const askMutation = useMutation({
+    mutationFn: (q: string) =>
+      apiFetch<ChatAskResponse>("/api/v1/chat/ask", {
+        method: "POST",
+        body: JSON.stringify({ question: q, session_id: drawerSessionId }),
+      }),
+    onSuccess: (res) => {
+      setDrawerSessionId(res.session_id);
+      setDrawerMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: res.answer,
+          chart_spec: res.chart_spec,
+        },
+      ]);
+    },
+    onError: (err: Error) => {
+      setDrawerMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: "assistant",
+          content: err.message || "Unable to reach AI Copilot right now.",
+          isError: true,
+        },
+      ]);
+    },
+  });
+
+  const submitQuickQuestion = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || askMutation.isPending) return;
+    setDrawerMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: "user", content: trimmed },
+    ]);
+    setQuickQuestion("");
+    askMutation.mutate(trimmed);
+  };
+
+  const activeContentType =
+    location.pathname === "/social" ? new URLSearchParams(location.search).get("type") : null;
+
+  const initials = (user?.full_name || "Team Member")
     .split(" ")
     .map((p) => p[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
 
-  return (
-    <div className="flex min-h-screen bg-[#F5F6FA] text-slate-900">
-      {/* Left Sidebar matching reference SaaS design */}
-      <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white px-4 py-5 md:flex">
-        <div className="space-y-6">
-          {/* Brand Logo */}
-          <div className="flex items-center gap-2.5 px-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#5B5CE6] text-white font-bold shadow-xs">
-              S
-            </div>
-            <span className="text-lg font-bold tracking-tight text-slate-900">
-              InsightPulse
-            </span>
+  const renderSidebarContent = (collapsed: boolean, isMobile = false) => (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Brand Header */}
+      <div
+        className={`flex shrink-0 items-center border-b border-slate-100 px-3.5 py-4 ${
+          collapsed ? "justify-center" : "justify-between"
+        }`}
+      >
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 overflow-hidden"
+          title={user?.workspace_name || "Socialyze AI"}
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5B5CE6] to-[#4338CA] text-white shadow-sm">
+            <span className="text-base font-extrabold tracking-tight">S</span>
           </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="truncate text-[15px] font-bold tracking-tight text-slate-900">
+                Socialyze
+              </div>
+              <div className="truncate text-[11px] font-medium text-slate-400">
+                {user?.workspace_name || "Analytics Hub"}
+              </div>
+            </div>
+          )}
+        </Link>
 
-          {/* Primary Navigation */}
-          <nav className="space-y-1">
-            {mainNav.map(({ to, label, icon: Icon, badge }) => (
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close navigation menu"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        ) : (
+          !collapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )
+        )}
+      </div>
+
+      {collapsed && !isMobile && (
+        <div className="flex shrink-0 justify-center border-b border-slate-100 py-2">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Scrollable Sidebar Body (scrollbar hidden) */}
+      <div className="no-scrollbar flex-1 min-h-0 space-y-4 overflow-y-auto px-3 py-3">
+        {/* Main Navigation */}
+        <nav className="space-y-0.5" aria-label="Main navigation">
+          {mainNav.map((item) => {
+            const Icon = item.icon;
+            const isSocialWithContentFilter =
+              item.to === "/social" && Boolean(activeContentType);
+
+            return (
               <NavLink
-                key={to}
-                to={to}
-                end={to === "/"}
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                title={collapsed ? item.label : undefined}
                 className={({ isActive }) => {
-                  const active = isActive && !(to === "/social" && location.search.includes("type="));
-                  return `flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                  const active = isActive && !isSocialWithContentFilter;
+                  return `flex items-center ${
+                    collapsed ? "justify-center px-2" : "gap-3 px-3"
+                  } rounded-xl py-2 text-[13px] transition ${
                     active
-                      ? "bg-[#EEF0FF] text-[#4F46E5]"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                      ? "bg-[#EEF0FF] font-semibold text-[#5B5CE6]"
+                      : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                   }`;
                 }}
               >
-                <span className="flex items-center gap-3">
-                  <Icon className="h-4 w-4" />
-                  {label}
-                </span>
-                {badge && (
-                  <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-semibold text-[#4F46E5]">
-                    {badge}
-                  </span>
-                )}
+                <Icon className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="truncate">{item.label}</span>}
               </NavLink>
-            ))}
-          </nav>
+            );
+          })}
+        </nav>
 
-          {/* CONTENT Section */}
-          <div>
-            <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        {/* CONTENT Section */}
+        <div>
+          {!collapsed ? (
+            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Content
-            </div>
-            <nav className="space-y-1">
-              {contentNav.map(({ to, label, icon: Icon, match }) => {
-                const active = location.pathname === "/social" && location.search.includes(match);
-                return (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors ${
-                      active
-                        ? "bg-[#EEF0FF] text-[#4F46E5]"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </NavLink>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* CONNECTED Section */}
-          <div>
-            <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Connected
-            </div>
-            <div className="space-y-1.5">
-              {(accountsQuery.data ?? []).map((acc) => (
-                <div
-                  key={acc.id}
-                  className="flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs hover:bg-slate-50"
+            </p>
+          ) : (
+            <div className="mx-2 mb-2 border-t border-slate-100" />
+          )}
+          <div className="space-y-1">
+            {contentNav.map((c) => {
+              const Icon = c.icon;
+              const isActive = activeContentType === c.typeKey;
+              return (
+                <Link
+                  key={c.to}
+                  to={c.to}
+                  title={collapsed ? c.label : undefined}
+                  className={`flex items-center ${
+                    collapsed ? "justify-center px-2" : "gap-3 px-3"
+                  } rounded-xl py-2 text-[13px] transition ${
+                    isActive
+                      ? "bg-[#EEF0FF] font-semibold text-[#5B5CE6]"
+                      : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <PlatformBadge platform={acc.platform} size="sm" />
-                    <span className="truncate font-medium text-slate-700">
-                      {platformLabel[acc.platform] ?? acc.platform}
-                    </span>
-                  </div>
-                  <span className="ml-2 shrink-0 text-[11px] text-slate-400">
-                    {acc.status === "connected" ? "Active" : acc.status}
-                  </span>
-                </div>
-              ))}
-              {accountsQuery.data && accountsQuery.data.length === 0 && (
-                <div className="px-3 text-xs text-slate-400">No accounts linked</div>
-              )}
-            </div>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{c.label}</span>}
+                </Link>
+              );
+            })}
           </div>
         </div>
 
-        {/* Bottom User Profile */}
-        <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-[#4F46E5]">
+        {/* CONNECTED Section */}
+        <div>
+          {!collapsed ? (
+            <div className="mb-2 flex items-center justify-between px-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Connected
+              </p>
+              <Link
+                to="/settings"
+                className="text-[10px] font-medium text-[#5B5CE6] hover:underline"
+              >
+                Manage
+              </Link>
+            </div>
+          ) : (
+            <div className="mx-2 mb-2 border-t border-slate-100" />
+          )}
+          <div className="space-y-1">
+            {accounts.length === 0 ? (
+              !collapsed && (
+                <Link
+                  to="/settings"
+                  className="block rounded-xl border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-400 hover:border-slate-300 hover:text-slate-600"
+                >
+                  Connect accounts in Settings
+                </Link>
+              )
+            ) : (
+              accounts.map((acc) => {
+                const statusColor =
+                  acc.status === "connected"
+                    ? "bg-emerald-500"
+                    : acc.status === "expired"
+                    ? "bg-amber-500"
+                    : "bg-rose-500";
+                return (
+                  <Link
+                    key={acc.id}
+                    to="/settings"
+                    title={`${acc.display_name} (${acc.platform}) — ${acc.status}`}
+                    className={`flex items-center ${
+                      collapsed ? "justify-center px-2" : "justify-between px-2.5"
+                    } rounded-xl py-1.5 text-xs transition hover:bg-slate-50`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="relative shrink-0">
+                        <PlatformBadge platform={acc.platform} size="sm" />
+                        {collapsed && (
+                          <span
+                            className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white ${statusColor}`}
+                          />
+                        )}
+                      </div>
+                      {!collapsed && (
+                        <span className="truncate font-medium capitalize text-slate-700">
+                          {acc.platform === "ga4" ? "GA4 Web" : acc.platform}
+                        </span>
+                      )}
+                    </div>
+                    {!collapsed && (
+                      <div className="flex items-center gap-1.5 pl-2">
+                        <span className="max-w-[76px] truncate text-[11px] text-slate-400">
+                          {acc.display_name}
+                        </span>
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusColor}`} />
+                      </div>
+                    )}
+                  </Link>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Pinned Bottom User Profile */}
+      <div className="shrink-0 border-t border-slate-100 px-3 py-3">
+        <div
+          className={`flex items-center ${
+            collapsed ? "flex-col gap-2" : "justify-between gap-2"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              title={user?.full_name || "User"}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-[#5B5CE6]"
+            >
               {initials}
             </div>
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold text-slate-800">{user?.full_name}</div>
-              <div className="truncate text-[11px] capitalize text-slate-400">{user?.role} Team</div>
-            </div>
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-slate-900">
+                  {user?.full_name || "Team Member"}
+                </div>
+                <div className="truncate text-[11px] capitalize text-slate-400">
+                  {user?.role || "member"} · {user?.workspace_name || "Company"}
+                </div>
+              </div>
+            )}
           </div>
           <button
+            type="button"
             onClick={logout}
             title="Sign out"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+            aria-label="Sign out"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-[#F5F6FA] text-slate-900">
+      {/* Desktop Left Sidebar */}
+      <aside
+        className={`hidden h-full shrink-0 border-r border-slate-200/80 bg-white transition-[width] duration-200 md:flex md:flex-col ${
+          sidebarCollapsed ? "w-[72px]" : "w-64"
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed, false)}
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile header */}
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5B5CE6] text-xs font-bold text-white">
-              S
-            </div>
-            <span className="text-sm font-bold text-slate-900">InsightPulse</span>
+      {/* Mobile Slide-Out Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-2xl">
+            {renderSidebarContent(false, true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Main Column (Header on mobile + Independently Scrollable Main Viewport) */}
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <Link to="/" className="flex items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5B5CE6] text-xs font-extrabold text-white">
+                S
+              </span>
+              <span className="text-sm font-bold text-slate-900">Socialyze</span>
+            </Link>
           </div>
           <button
+            type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5B5CE6] px-3 py-1.5 text-xs font-medium text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-semibold text-[#5B5CE6]"
           >
-            <Bot className="h-3.5 w-3.5" />
-            AI Ask
+            <Sparkles className="h-3.5 w-3.5" />
+            Ask AI
           </button>
         </header>
 
-        <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
-          {mainNav.map(({ to, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === "/"}
-              className={({ isActive }) =>
-                `whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium ${
-                  isActive ? "bg-[#EEF0FF] text-[#4F46E5]" : "text-slate-500"
-                }`
-              }
-            >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <main className="flex-1 p-5 md:p-7">
+        <main ref={mainScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-7">
           <Outlet context={{ openAiDrawer: () => setDrawerOpen(true) }} />
         </main>
       </div>
 
-      {/* Quick AI Copilot Drawer */}
+      {/* Quick AI Copilot Drawer with Backdrop & Multi-Turn Thread */}
       {drawerOpen && (
-        <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF0FF] text-[#4F46E5]">
-                <Bot className="h-4 w-4" />
-              </div>
-              AI Analytics Copilot
-            </div>
-            <button onClick={() => setDrawerOpen(false)} className="text-slate-400 hover:text-slate-700">
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <div className="flex-1 space-y-4 overflow-y-auto p-5 bg-[#F8F9FC]">
-            {!quickResult && !quickError && (
-              <p className="text-xs text-slate-500">
-                Ask any question about Instagram, Facebook, LinkedIn, GA4 traffic, or uploaded Excel spreadsheets.
-              </p>
-            )}
-            {quickError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                {quickError}
-              </div>
-            )}
-            {quickResult && (
-              <div className="space-y-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm whitespace-pre-wrap text-slate-700 shadow-xs">
-                  {quickResult.answer}
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-slate-900/25 backdrop-blur-[1px]"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="Quick AI Copilot"
+            className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#5B5CE6]">
+                  <Bot className="h-4 w-4" />
                 </div>
-                {quickResult.chart_spec && <ChartRenderer spec={quickResult.chart_spec} height={210} />}
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">AI Analytics Copilot</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Grounded in your workspace database
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
-          <form onSubmit={handleQuickAsk} className="flex gap-2 border-t border-slate-100 bg-white p-4">
-            <input
-              value={quickPrompt}
-              onChange={(e) => setQuickPrompt(e.target.value)}
-              placeholder="e.g. Why did our top reel go viral?"
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-[#5B5CE6] focus:bg-white focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={quickLoading}
-              className="rounded-xl bg-[#5B5CE6] px-3.5 py-2 text-white hover:bg-[#4F46E5] disabled:opacity-50"
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    navigate("/assistant");
+                  }}
+                  className="rounded-lg px-2.5 py-1 text-xs font-medium text-[#5B5CE6] hover:bg-[#EEF0FF]"
+                >
+                  Full view
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close AI Copilot"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={drawerScrollRef}
+              className="flex-1 min-h-0 space-y-3 overflow-y-auto bg-[#F8F9FC] p-5"
             >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
+              {drawerMessages.length === 0 ? (
+                <div className="space-y-4">
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Ask any question about Instagram, Facebook, LinkedIn, GA4 traffic, or
+                    uploaded Excel spreadsheets.
+                  </p>
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Try asking
+                    </p>
+                    {DRAWER_STARTERS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => submitQuickQuestion(q)}
+                        className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-700 transition hover:border-[#5B5CE6] hover:text-[#5B5CE6]"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                drawerMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${
+                      msg.role === "user" ? "items-end" : "items-start"
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                        msg.role === "user"
+                          ? "bg-[#5B5CE6] text-white"
+                          : msg.isError
+                          ? "border border-rose-200 bg-rose-50 text-rose-700"
+                          : "border border-slate-200 bg-white text-slate-800 shadow-2xs"
+                      }`}
+                    >
+                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                      {msg.chart_spec && (
+                        <div className="mt-3">
+                          <ChartRenderer spec={msg.chart_spec} height={190} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              {askMutation.isPending && (
+                <div className="flex items-start">
+                  <div className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-400 shadow-2xs">
+                    Analyzing workspace metrics...
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitQuickQuestion(quickQuestion);
+              }}
+              className="flex shrink-0 gap-2 border-t border-slate-100 bg-white p-4"
+            >
+              <input
+                type="text"
+                value={quickQuestion}
+                onChange={(e) => setQuickQuestion(e.target.value)}
+                placeholder="Ask about your analytics..."
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#5B5CE6]"
+              />
+              <button
+                type="submit"
+                disabled={askMutation.isPending || !quickQuestion.trim()}
+                aria-label="Send question"
+                className="inline-flex items-center justify-center rounded-xl bg-[#5B5CE6] px-3 py-2 text-white transition hover:bg-[#4B4CD6] disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>
