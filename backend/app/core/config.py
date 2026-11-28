@@ -63,8 +63,10 @@ class Settings(BaseSettings):
     GEMINI_API_VERSION: str = "v1beta"
 
     # External OAuth / Platform APIs
+    FRONTEND_URL: str = "http://localhost:5173"
     META_APP_ID: str = ""
     META_APP_SECRET: str = ""
+    META_REDIRECT_URI: str = "http://localhost:8000/api/v1/accounts/oauth/meta/callback"
     META_GRAPH_VERSION: str = "v21.0"
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""

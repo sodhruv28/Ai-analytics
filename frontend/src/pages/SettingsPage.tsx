@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExternalLink,
@@ -31,6 +31,12 @@ interface SyncJobResponse {
   status: string;
   records_synced: number;
   error_message: string | null;
+}
+
+interface OAuthProvidersStatus {
+  meta: boolean;
+  google: boolean;
+  linkedin: boolean;
 }
 
 type ConnectPlatform = "instagram" | "facebook" | "linkedin" | "ga4";
@@ -110,6 +116,7 @@ export function SettingsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -147,6 +154,11 @@ export function SettingsPage() {
     queryFn: () => apiFetch<ConnectedAccount[]>("/api/v1/accounts"),
   });
 
+  const { data: oauthProviders } = useQuery<OAuthProvidersStatus>({
+    queryKey: ["oauth-providers"],
+    queryFn: () => apiFetch<OAuthProvidersStatus>("/api/v1/accounts/oauth/providers"),
+  });
+
   const { data: members = [], isLoading: membersLoading } = useQuery<MemberItem[]>({
     queryKey: ["members"],
     queryFn: () => apiFetch<MemberItem[]>("/api/v1/workspaces/members"),
@@ -159,6 +171,45 @@ export function SettingsPage() {
     void qc.invalidateQueries({ queryKey: ["top-posts"] });
     void qc.invalidateQueries({ queryKey: ["website"] });
   };
+
+  // Surface OAuth redirect feedback when returning from Meta / Google / LinkedIn.
+  useEffect(() => {
+    const connectedProvider = searchParams.get("oauth_connected");
+    const count = searchParams.get("count");
+    const oauthErr = searchParams.get("oauth_error");
+    if (connectedProvider) {
+      setSyncNotice({
+        type: "success",
+        text: `Connected ${count || "1"} account(s) via ${connectedProvider.toUpperCase()} OAuth. Click Sync Now to pull latest metrics.`,
+      });
+      invalidateAnalytics();
+      setSearchParams({}, { replace: true });
+    } else if (oauthErr) {
+      setSyncNotice({
+        type: "error",
+        text: oauthErr,
+      });
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const oauthStartMutation = useMutation({
+    mutationFn: (provider: "meta" | "google" | "linkedin") => {
+      const origin = encodeURIComponent(window.location.origin);
+      return apiFetch<{ authorization_url: string }>(
+        `/api/v1/accounts/oauth/${provider}/start?origin=${origin}`
+      );
+    },
+    onSuccess: (res) => {
+      window.location.href = res.authorization_url;
+    },
+    onError: (err: Error) => {
+      setSyncNotice({
+        type: "error",
+        text: err.message || "Unable to start OAuth flow.",
+      });
+    },
+  });
 
   const syncMutation = useMutation({
     mutationFn: (accountId: string) =>
@@ -344,6 +395,66 @@ export function SettingsPage() {
             </span>
           )}
         </div>
+
+        {isAdmin && (
+          <div className="mb-4 rounded-xl border border-slate-100 bg-[#FAFBFD] p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-800">
+                1-Click OAuth Connect
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Sign in with your company account (or use Connect Account for manual tokens)
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={oauthStartMutation.isPending}
+                onClick={() => oauthStartMutation.mutate("meta")}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
+              >
+                <PlatformBadge platform="instagram" size="sm" />
+                <PlatformBadge platform="facebook" size="sm" />
+                <span>Meta (Instagram &amp; Facebook)</span>
+                {oauthProviders && !oauthProviders.meta && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                    Setup keys
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={oauthStartMutation.isPending}
+                onClick={() => oauthStartMutation.mutate("linkedin")}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
+              >
+                <PlatformBadge platform="linkedin" size="sm" />
+                <span>LinkedIn Company Page</span>
+                {oauthProviders && !oauthProviders.linkedin && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                    Setup keys
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={oauthStartMutation.isPending}
+                onClick={() => oauthStartMutation.mutate("google")}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
+              >
+                <PlatformBadge platform="ga4" size="sm" />
+                <span>Google Analytics 4</span>
+                {oauthProviders && !oauthProviders.google && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                    Setup keys
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         {syncNotice && (
           <div

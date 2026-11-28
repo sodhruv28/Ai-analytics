@@ -261,3 +261,89 @@ async def test_excel_upload_currency_parsing_and_query(client: AsyncClient):
     rows = query.json()["rows"]
     assert rows[0]["Department"] == "Marketing"
     assert rows[0]["Revenue"] == 1000000.0
+
+
+@pytest.mark.asyncio
+async def test_oauth_providers_start_and_callback_flow(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from urllib.parse import parse_qs, urlparse
+
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("META_APP_ID", "meta-app-123")
+    monkeypatch.setenv("META_APP_SECRET", "meta-secret-456")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "google-client-123")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "google-secret-456")
+    get_settings.cache_clear()
+
+    tokens = await _register_user(client, "oauth@company.com", "OAuth Co")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    providers_resp = await client.get("/api/v1/accounts/oauth/providers", headers=headers)
+    assert providers_resp.status_code == 200
+    assert providers_resp.json()["meta"] is True
+    assert providers_resp.json()["google"] is True
+    assert providers_resp.json()["linkedin"] is False
+
+    start_resp = await client.get(
+        "/api/v1/accounts/oauth/meta/start?origin=http://localhost:5173", headers=headers
+    )
+    assert start_resp.status_code == 200
+    auth_url = start_resp.json()["authorization_url"]
+    state = parse_qs(urlparse(auth_url).query)["state"][0]
+
+    # Mock Meta token exchange + long-lived exchange + /me/accounts discovery
+    def make_resp(status_code: int, payload: dict):
+        m = MagicMock()
+        m.status_code = status_code
+        m.is_success = 200 <= status_code < 300
+        m.json.return_value = payload
+        m.raise_for_status = MagicMock()
+        return m
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.get.side_effect = [
+        make_resp(200, {"access_token": "short-tok"}),
+        make_resp(200, {"access_token": "long-tok", "expires_in": 5184000}),
+        make_resp(
+            200,
+            {
+                "data": [
+                    {
+                        "id": "fb_page_1",
+                        "name": "OAuth Co FB",
+                        "access_token": "page-tok-1",
+                        "instagram_business_account": {"id": "ig_biz_1", "username": "oauthco"},
+                    }
+                ]
+            },
+        ),
+    ]
+
+    with patch("app.services.oauth_service.httpx.AsyncClient", return_value=mock_client):
+        cb_resp = await client.get(
+            f"/api/v1/accounts/oauth/meta/callback?code=authcode123&state={state}",
+            follow_redirects=False,
+        )
+
+    assert cb_resp.status_code == 302
+    assert "oauth_connected=meta" in cb_resp.headers["location"]
+    assert "count=2" in cb_resp.headers["location"]
+
+    accounts = (
+        await db_session.execute(
+            select(ConnectedAccount).where(
+                ConnectedAccount.workspace_id == UUID(tokens["workspace_id"])
+            )
+        )
+    ).scalars().all()
+    assert len(accounts) == 2
+    platforms = {a.platform for a in accounts}
+    assert platforms == {PlatformType.FACEBOOK, PlatformType.INSTAGRAM}
+    for acc in accounts:
+        assert decrypt_secret(acc.encrypted_access_token) == "page-tok-1"
+
+    get_settings.cache_clear()
