@@ -535,7 +535,7 @@ export function Layout() {
               {drawerMessages.length === 0 ? (
                 <div className="space-y-4">
                   <p className="text-xs leading-relaxed text-slate-500">
-                    Ask any question about Instagram, Facebook, LinkedIn, GA4 traffic, or
+                    Ask any question about Instagram, Facebook, LinkedIn, YouTube, GA4 traffic, or
                     uploaded Excel spreadsheets.
                   </p>
                   <div className="space-y-2">

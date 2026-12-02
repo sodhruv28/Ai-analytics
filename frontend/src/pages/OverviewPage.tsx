@@ -196,9 +196,12 @@ export function OverviewPage() {
   );
 
   const showWebsiteCard = !platformFilter;
+  const kpiCount = socialPlatforms.length + (showWebsiteCard ? 1 : 0);
   const kpiGridCols =
-    socialPlatforms.length + (showWebsiteCard ? 1 : 0) <= 2
+    kpiCount <= 2
       ? "grid-cols-1 sm:grid-cols-2"
+      : kpiCount >= 5
+      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
 
   const rankedPlatforms = [...(overview?.platform_breakdown ?? [])]
@@ -256,6 +259,7 @@ export function OverviewPage() {
               <option value="instagram">Instagram</option>
               <option value="facebook">Facebook</option>
               <option value="linkedin">LinkedIn</option>
+              <option value="youtube">YouTube</option>
             </select>
           </div>
 
@@ -315,7 +319,9 @@ export function OverviewPage() {
                   >
                     {formatCompact(p.followers)}
                   </div>
-                  <div className="text-[11px] text-slate-400">Followers</div>
+                  <div className="text-[11px] text-slate-400">
+                    {p.platform === "youtube" ? "Subscribers" : "Followers"}
+                  </div>
                 </div>
                 <GrowthPill val={p.growth_percent} />
               </div>

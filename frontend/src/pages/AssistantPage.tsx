@@ -14,7 +14,7 @@ interface ChatSessionItem {
 }
 
 const STARTERS = [
-  "Compare engagement rate across Instagram, Facebook, and LinkedIn",
+  "Compare engagement rate across Instagram, Facebook, LinkedIn, and YouTube",
   "Which content formats drive the most views and saves?",
   "What are our top website traffic channels in GA4?",
   "Summarize the uploaded Excel datasets",

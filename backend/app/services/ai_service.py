@@ -216,9 +216,9 @@ class WorkspaceToolExecutor:
 
 OFF_TOPIC_REFUSAL_MESSAGE = (
     "I'm Tactiqs AI Copilot, so I can only help with this project and your workspace analytics "
-    "(Instagram, Facebook, LinkedIn, Google Analytics 4, uploaded Excel/CSV files, or using Tactiqs). "
-    "Try asking: \"Compare my Instagram vs LinkedIn engagement\", \"What are our top GA4 traffic channels?\", "
-    "or \"How do I connect our company Instagram account?\""
+    "(Instagram, Facebook, LinkedIn, YouTube, Google Analytics 4, uploaded Excel/CSV files, or using Tactiqs). "
+    "Try asking: \"Compare my Instagram vs YouTube engagement\", \"What are our top GA4 traffic channels?\", "
+    "or \"How do I connect our company YouTube channel?\""
 )
 
 PROJECT_DOMAIN_KEYWORDS = (
@@ -325,7 +325,7 @@ class GeminiProvider(LLMProvider):
         "Tactiqs project and the user's authenticated company workspace.\n\n"
         "STRICT PROJECT-ONLY RULE (HIGHEST PRIORITY):\n"
         "- You MUST ONLY answer questions directly related to:\n"
-        "  1. This workspace's analytics data (Instagram, Facebook, LinkedIn, Google Analytics 4 / GA4 website metrics, "
+        "  1. This workspace's analytics data (Instagram, Facebook, LinkedIn, YouTube, Google Analytics 4 / GA4 website metrics, "
         "and uploaded Excel/CSV datasets).\n"
         "  2. Content & marketing performance insights derived from workspace metrics (top posts, viral outliers, "
         "sentiment, formats, follower growth, traffic channels, landing pages).\n"
@@ -345,7 +345,7 @@ class GeminiProvider(LLMProvider):
         "Excel insights, or Tactiqs setup) — do NOT write a long wall of text.\n\n"
         "TACTIQS PROJECT KNOWLEDGE (USE WHEN ASKED ABOUT THE PLATFORM):\n"
         "- Navigation & Pages:\n"
-        "  * Dashboard (/): Cross-platform KPI cards (Instagram, Facebook, LinkedIn, GA4), Engagement Overview chart "
+        "  * Dashboard (/): Cross-platform KPI cards (Instagram, Facebook, LinkedIn, YouTube, GA4), Engagement Overview chart "
         "(7D/30D/90D/1Y), Top Posts (click any post for full caption, hashtags, AI summary, and metrics), "
         "Content Sentiment & Format breakdown, Platform Benchmark ranking table, and CSV Report export.\n"
         "  * Social Media (/social): Filter posts by platform, content format (Post, Reels & Videos, Carousels), "
@@ -354,17 +354,18 @@ class GeminiProvider(LLMProvider):
         "acquisition channels, traffic sources, and top landing pages (daily/weekly/monthly).\n"
         "  * Excel Hub (/excel): Admins upload .xlsx, .xls, or .csv files (up to 10 MB), preview parsed rows, "
         "and run deterministic aggregations (SUM, AVG, MIN, MAX, COUNT) grouped by column and filtered by date.\n"
-        "  * Workspace Settings (/settings): Connect/disconnect Instagram, Facebook, LinkedIn, and GA4 accounts, "
+        "  * Workspace Settings (/settings): Connect/disconnect Instagram, Facebook, LinkedIn, YouTube, and GA4 accounts, "
         "trigger manual 'Sync Now', and manage internal team members (Admin, Executive, Viewer).\n"
         "- Connecting Real Accounts in Settings:\n"
-        "  * Supports 1-Click OAuth (Meta for Instagram + Facebook, LinkedIn Company Page, Google Analytics 4) when "
-        "server App ID/Secret keys are configured, plus manual Account/Property ID + Access Token entry.\n"
+        "  * Supports 1-Click OAuth (Meta for Instagram + Facebook, LinkedIn Company Page, YouTube Channel, Google Analytics 4) when "
+        "server App ID/Secret keys are configured, plus manual Account/Channel/Property ID + Access Token entry.\n"
         "  * Instagram requires a Business/Creator account linked to a Facebook Page (instagram_basic, "
         "instagram_manage_insights, pages_show_list, pages_read_engagement).\n"
         "  * LinkedIn requires Company Page Administrator role and Community Management API "
         "(rw_organization_admin, r_organization_social).\n"
+        "  * YouTube uses YouTube Data API v3 with youtube.readonly scope and a Channel ID (UC...) or Google OAuth.\n"
         "  * GA4 requires the numeric Property ID (not the G-XXXX measurement ID) with analytics.readonly scope.\n"
-        "  * Access/refresh tokens are encrypted at rest with Fernet; GA4 & LinkedIn OAuth tokens auto-refresh.\n"
+        "  * Access/refresh tokens are encrypted at rest with Fernet; GA4, YouTube, & LinkedIn OAuth tokens auto-refresh.\n"
         "- Data Accuracy Policy:\n"
         "  * Always retrieve real workspace numbers using your tools before answering any data question.\n"
         "  * Never invent, estimate, or guess numbers. Missing/unsupported metrics are reported as 'Unavailable' "
@@ -425,7 +426,7 @@ class GeminiProvider(LLMProvider):
                         "type": "object",
                         "properties": {
                             "metric": {"type": "string"},
-                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin"]},
+                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin", "youtube"]},
                             "current_start": {"type": "string"},
                             "current_end": {"type": "string"},
                             "previous_start": {"type": "string"},
@@ -441,7 +442,7 @@ class GeminiProvider(LLMProvider):
                         "type": "object",
                         "properties": {
                             "granularity": {"type": "string", "enum": ["daily", "weekly", "monthly"]},
-                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin"]},
+                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin", "youtube"]},
                             "start_date": {"type": "string"},
                             "end_date": {"type": "string"},
                         },
@@ -454,7 +455,7 @@ class GeminiProvider(LLMProvider):
                         "type": "object",
                         "properties": {
                             "group_by": {"type": "string", "enum": ["media_type", "ai_topic"]},
-                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin"]},
+                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin", "youtube"]},
                             "start_date": {"type": "string"},
                             "end_date": {"type": "string"},
                         },
@@ -466,7 +467,7 @@ class GeminiProvider(LLMProvider):
                     parameters_json_schema={
                         "type": "object",
                         "properties": {
-                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin"]},
+                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin", "youtube"]},
                             "sort_by": {"type": "string", "enum": ["engagement", "engagement_rate", "views", "reach", "impressions", "likes", "comments", "viral_score", "recent"]},
                             "topic": {"type": "string"},
                             "start_date": {"type": "string"},
@@ -481,7 +482,7 @@ class GeminiProvider(LLMProvider):
                     parameters_json_schema={
                         "type": "object",
                         "properties": {
-                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin"]},
+                            "platform": {"type": "string", "enum": ["instagram", "facebook", "linkedin", "youtube"]},
                             "threshold_multiplier": {"type": "number"},
                         },
                     },
@@ -617,7 +618,7 @@ class DeterministicFallbackProvider(LLMProvider):
         if _is_greeting(question):
             return {
                 "answer": (
-                    "Hello! I'm Tactiqs AI Copilot. Ask me about your Instagram, Facebook, LinkedIn, "
+                    "Hello! I'm Tactiqs AI Copilot. Ask me about your Instagram, Facebook, LinkedIn, YouTube, "
                     "GA4 website traffic, uploaded Excel/CSV datasets, or how to configure Tactiqs."
                 ),
                 "tool_calls": [],

@@ -17,15 +17,17 @@ from app.models.workspace import AuditLog
 
 logger = logging.getLogger(__name__)
 
-VALID_OAUTH_PROVIDERS = ("meta", "google", "linkedin")
+VALID_OAUTH_PROVIDERS = ("meta", "google", "youtube", "linkedin")
 
 
 def get_oauth_provider_status() -> dict[str, bool]:
     """Return which OAuth providers have app credentials configured."""
     settings = get_settings()
+    has_google = bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET)
     return {
         "meta": bool(settings.META_APP_ID and settings.META_APP_SECRET),
-        "google": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "google": has_google,
+        "youtube": has_google,
         "linkedin": bool(settings.LINKEDIN_CLIENT_ID and settings.LINKEDIN_CLIENT_SECRET),
     }
 
@@ -36,6 +38,7 @@ def resolve_redirect_uri(provider: str, request_base_url: str) -> str:
     configured = {
         "meta": settings.META_REDIRECT_URI,
         "google": settings.GOOGLE_REDIRECT_URI,
+        "youtube": settings.YOUTUBE_REDIRECT_URI,
         "linkedin": settings.LINKEDIN_REDIRECT_URI,
     }[provider]
     clean_base = request_base_url.rstrip("/")
@@ -100,14 +103,19 @@ def build_oauth_start_url(
         )
         return f"https://www.facebook.com/{settings.META_GRAPH_VERSION}/dialog/oauth?{params}"
 
-    if provider == "google":
+    if provider in ("google", "youtube"):
+        scope = (
+            "https://www.googleapis.com/auth/youtube.readonly"
+            if provider == "youtube"
+            else "https://www.googleapis.com/auth/analytics.readonly"
+        )
         params = urlencode(
             {
                 "client_id": settings.GOOGLE_CLIENT_ID,
                 "redirect_uri": redirect_uri,
                 "state": state,
                 "response_type": "code",
-                "scope": "https://www.googleapis.com/auth/analytics.readonly",
+                "scope": scope,
                 "access_type": "offline",
                 "prompt": "consent",
                 "include_granted_scopes": "true",
@@ -362,6 +370,58 @@ async def handle_oauth_callback(
             if connected_count == 0:
                 raise ValueError("No GA4 properties found under this Google account.")
 
+        elif provider == "youtube":
+            tok_resp = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": settings.GOOGLE_CLIENT_ID,
+                    "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            tok_resp.raise_for_status()
+            tok_body = tok_resp.json()
+            access_token = tok_body.get("access_token")
+            refresh_token = tok_body.get("refresh_token") or ""
+            expires_in = tok_body.get("expires_in")
+            if not access_token:
+                raise ValueError("YouTube OAuth did not return an access token.")
+
+            ch_resp = await client.get(
+                "https://www.googleapis.com/youtube/v3/channels",
+                params={"part": "snippet", "mine": "true"},
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            if ch_resp.status_code == 403:
+                raise ValueError(
+                    "Enable YouTube Data API v3 in Google Cloud Console (or enter your Channel ID manually in Settings)."
+                )
+            ch_resp.raise_for_status()
+            channels = ch_resp.json().get("items", [])
+            for ch in channels:
+                ch_id = str(ch.get("id", "")).strip()
+                if not ch_id:
+                    continue
+                snippet = ch.get("snippet", {})
+                ch_title = snippet.get("title") or snippet.get("customUrl") or f"YouTube ({ch_id})"
+                await _upsert_account(
+                    db,
+                    workspace_id,
+                    user_id,
+                    PlatformType.YOUTUBE,
+                    ch_id,
+                    ch_title,
+                    access_token=access_token,
+                    refresh_token=refresh_token,
+                    expires_in=expires_in,
+                    metadata={"oauth_provider": "youtube", "custom_url": snippet.get("customUrl")},
+                )
+                connected_count += 1
+            if connected_count == 0:
+                raise ValueError("No YouTube channels found under this Google account.")
+
         elif provider == "linkedin":
             tok_resp = await client.post(
                 f"{LinkedInConnector.OAUTH_BASE}/accessToken",
@@ -418,7 +478,7 @@ async def refresh_oauth_access_token(
 
     settings = get_settings()
     async with httpx.AsyncClient(timeout=30.0) as client:
-        if account.platform == PlatformType.GA4:
+        if account.platform in (PlatformType.GA4, PlatformType.YOUTUBE):
             if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
                 return None
             resp = await client.post(

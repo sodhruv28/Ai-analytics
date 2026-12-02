@@ -96,6 +96,7 @@ export function SocialPage() {
             <option value="instagram">Instagram</option>
             <option value="facebook">Facebook</option>
             <option value="linkedin">LinkedIn</option>
+            <option value="youtube">YouTube</option>
           </select>
 
           <select

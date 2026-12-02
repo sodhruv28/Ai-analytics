@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/accounts/oauth/google/callback"
+    YOUTUBE_REDIRECT_URI: str = "http://localhost:8000/api/v1/accounts/oauth/youtube/callback"
     LINKEDIN_CLIENT_ID: str = ""
     LINKEDIN_CLIENT_SECRET: str = ""
     LINKEDIN_REDIRECT_URI: str = "http://localhost:8000/api/v1/accounts/oauth/linkedin/callback"

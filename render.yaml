@@ -32,6 +32,8 @@ services:
         value: https://tactiqs-api.onrender.com/api/v1/accounts/oauth/meta/callback
       - key: GOOGLE_REDIRECT_URI
         value: https://tactiqs-api.onrender.com/api/v1/accounts/oauth/google/callback
+      - key: YOUTUBE_REDIRECT_URI
+        value: https://tactiqs-api.onrender.com/api/v1/accounts/oauth/youtube/callback
       - key: LINKEDIN_REDIRECT_URI
         value: https://tactiqs-api.onrender.com/api/v1/accounts/oauth/linkedin/callback
       - key: DATABASE_URL

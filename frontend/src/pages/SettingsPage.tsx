@@ -36,10 +36,11 @@ interface SyncJobResponse {
 interface OAuthProvidersStatus {
   meta: boolean;
   google: boolean;
+  youtube: boolean;
   linkedin: boolean;
 }
 
-type ConnectPlatform = "instagram" | "facebook" | "linkedin" | "ga4";
+type ConnectPlatform = "instagram" | "facebook" | "linkedin" | "youtube" | "ga4";
 
 const PLATFORM_HELP: Record<
   ConnectPlatform,
@@ -94,6 +95,20 @@ const PLATFORM_HELP: Record<
       "Open your LinkedIn Company Page as Admin — the number in the URL (/company/12345678/admin/) is your Organization ID.",
       "In LinkedIn Developers → Your App → Products, request the Community Management API product.",
       "Generate a 3-legged OAuth access token with rw_organization_admin & r_organization_social scopes.",
+    ],
+  },
+  youtube: {
+    label: "YouTube",
+    idLabel: "YouTube Channel ID",
+    idPlaceholder: "e.g. UCxxxxxxxxxxxxxxxxxxxxxx",
+    namePlaceholder: "e.g. Company YouTube Channel",
+    tokenLabel: "Google OAuth Access Token",
+    portalLabel: "Open Google OAuth Playground",
+    portalUrl: "https://developers.google.com/oauthplayground/",
+    steps: [
+      "Open YouTube Studio → Settings → Channel → Advanced settings (or your channel URL /channel/UC...) to copy your Channel ID starting with UC.",
+      "Enable YouTube Data API v3 in Google Cloud Console (or use 1-Click OAuth on Settings when GOOGLE_CLIENT_ID is set).",
+      "In OAuth 2.0 Playground, authorize https://www.googleapis.com/auth/youtube.readonly and paste the Access Token (+ optional Refresh Token).",
     ],
   },
   ga4: {
@@ -194,7 +209,7 @@ export function SettingsPage() {
   }, [searchParams, setSearchParams]);
 
   const oauthStartMutation = useMutation({
-    mutationFn: (provider: "meta" | "google" | "linkedin") => {
+    mutationFn: (provider: "meta" | "google" | "youtube" | "linkedin") => {
       const origin = encodeURIComponent(window.location.origin);
       return apiFetch<{ authorization_url: string }>(
         `/api/v1/accounts/oauth/${provider}/start?origin=${origin}`
@@ -452,6 +467,21 @@ export function SettingsPage() {
                   </span>
                 )}
               </button>
+
+              <button
+                type="button"
+                disabled={oauthStartMutation.isPending}
+                onClick={() => oauthStartMutation.mutate("youtube")}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] disabled:opacity-50"
+              >
+                <PlatformBadge platform="youtube" size="sm" />
+                <span>YouTube Channel</span>
+                {oauthProviders && !oauthProviders.youtube && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                    Setup keys
+                  </span>
+                )}
+              </button>
             </div>
           </div>
         )}
@@ -499,7 +529,7 @@ export function SettingsPage() {
                 No external accounts connected yet.
               </p>
               <p className="mt-1 text-[11px] text-slate-400">
-                Click Connect Account above to add Instagram, Facebook, LinkedIn, or GA4, or{" "}
+                Click Connect Account above to add Instagram, Facebook, LinkedIn, YouTube, or GA4, or{" "}
                 <Link to="/excel" className="font-medium text-[#5B5CE6] hover:underline">
                   upload a spreadsheet
                 </Link>
@@ -759,8 +789,10 @@ export function SettingsPage() {
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Platform
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["instagram", "facebook", "linkedin", "ga4"] as ConnectPlatform[]).map(
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(
+                    ["instagram", "facebook", "linkedin", "youtube", "ga4"] as ConnectPlatform[]
+                  ).map(
                     (plat) => {
                       const active = connPlatform === plat;
                       return (

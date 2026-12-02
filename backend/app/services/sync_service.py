@@ -9,6 +9,7 @@ from app.connectors.http_client import PermissionDeniedError, RateLimitError, To
 from app.connectors.linkedin import LinkedInConnector
 from app.connectors.meta import MetaConnector
 from app.connectors.normalizer import compute_engagement_rate
+from app.connectors.youtube import YouTubeConnector
 from app.core.security import decrypt_secret
 from app.models.analytics import (
     AccountDailySnapshot,
@@ -101,12 +102,18 @@ async def _run_platform_sync(
             records_synced += 1
         return records_synced
 
-    if account.platform in (PlatformType.INSTAGRAM, PlatformType.FACEBOOK, PlatformType.LINKEDIN):
-        connector = (
-            LinkedInConnector()
-            if account.platform == PlatformType.LINKEDIN
-            else MetaConnector(account.platform)
-        )
+    if account.platform in (
+        PlatformType.INSTAGRAM,
+        PlatformType.FACEBOOK,
+        PlatformType.LINKEDIN,
+        PlatformType.YOUTUBE,
+    ):
+        if account.platform == PlatformType.LINKEDIN:
+            connector = LinkedInConnector()
+        elif account.platform == PlatformType.YOUTUBE:
+            connector = YouTubeConnector()
+        else:
+            connector = MetaConnector(account.platform)
         snapshot = await connector.fetch_daily_snapshot(account.external_account_id, token)
 
         # Derive followers_gained from previous chronological snapshot when API doesn't expose it

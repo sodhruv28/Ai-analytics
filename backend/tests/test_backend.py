@@ -370,3 +370,93 @@ async def test_chatbot_refuses_off_topic_and_knows_tactiqs_scope(db_session: Asy
     greeting = await fallback.generate_grounded_answer("hi", executor)
     assert "Tactiqs AI Copilot" in greeting["answer"]
     assert greeting["tool_calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_youtube_oauth_callback_and_connector(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from urllib.parse import parse_qs, urlparse
+
+    from app.connectors.youtube import YouTubeConnector
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "google-client-123")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "google-secret-456")
+    get_settings.cache_clear()
+
+    tokens = await _register_user(client, "yt@company.com", "YT Co")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    providers_resp = await client.get("/api/v1/accounts/oauth/providers", headers=headers)
+    assert providers_resp.status_code == 200
+    assert providers_resp.json()["youtube"] is True
+
+    start_resp = await client.get(
+        "/api/v1/accounts/oauth/youtube/start?origin=http://localhost:5173", headers=headers
+    )
+    assert start_resp.status_code == 200
+    auth_url = start_resp.json()["authorization_url"]
+    assert "youtube.readonly" in auth_url
+    state = parse_qs(urlparse(auth_url).query)["state"][0]
+
+    def make_resp(payload: dict):
+        m = MagicMock()
+        m.status_code = 200
+        m.is_success = True
+        m.json.return_value = payload
+        m.raise_for_status = MagicMock()
+        return m
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.post.return_value = make_resp(
+        {"access_token": "yt-acc-tok", "refresh_token": "yt-ref-tok", "expires_in": 3600}
+    )
+    mock_client.get.return_value = make_resp(
+        {
+            "items": [
+                {
+                    "id": "UC1234567890",
+                    "snippet": {"title": "Company YT", "customUrl": "@companyyt"},
+                }
+            ]
+        }
+    )
+
+    with patch("app.services.oauth_service.httpx.AsyncClient", return_value=mock_client):
+        cb_resp = await client.get(
+            f"/api/v1/accounts/oauth/youtube/callback?code=ytcode&state={state}",
+            follow_redirects=False,
+        )
+
+    assert cb_resp.status_code == 302
+    assert "oauth_connected=youtube" in cb_resp.headers["location"]
+
+    acct = (
+        await db_session.execute(
+            select(ConnectedAccount).where(
+                ConnectedAccount.workspace_id == UUID(tokens["workspace_id"]),
+                ConnectedAccount.platform == PlatformType.YOUTUBE,
+            )
+        )
+    ).scalar_one_or_none()
+    assert acct is not None
+    assert acct.external_account_id == "UC1234567890"
+    assert decrypt_secret(acct.encrypted_refresh_token) == "yt-ref-tok"
+
+    # Verify YouTubeConnector snapshot handles hiddenSubscriberCount cleanly
+    yt_mock_client = AsyncMock()
+    yt_mock_client.__aenter__.return_value = yt_mock_client
+    yt_resp = MagicMock()
+    yt_resp.status_code = 200
+    yt_resp.json.return_value = {
+        "items": [{"statistics": {"hiddenSubscriberCount": True, "viewCount": "45000"}}]
+    }
+    with patch("app.connectors.youtube.request_with_retries", return_value=yt_resp):
+        snap = await YouTubeConnector().fetch_daily_snapshot("UC1234567890", "yt-acc-tok")
+        assert snap.followers_count is None
+        assert snap.views == 45000
+
+    get_settings.cache_clear()
