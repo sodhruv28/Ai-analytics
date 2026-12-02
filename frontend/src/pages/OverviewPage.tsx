@@ -31,6 +31,7 @@ import {
   Skeleton,
   TableRowsSkeleton,
 } from "../components/Skeleton";
+import { useBrandColor } from "../utils/brandTheme";
 import type {
   ContentPerformanceResponse,
   EngagementSeriesResponse,
@@ -106,6 +107,7 @@ function GrowthPill({ val }: { val: number | null | undefined }) {
 
 export function OverviewPage() {
   const outletCtx = useOutletContext<{ openAiDrawer?: () => void } | null>();
+  const brandColor = useBrandColor();
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
   const [platformFilter, setPlatformFilter] = useState<string>("");
   const [chartDays, setChartDays] = useState<7 | 30 | 90 | 365>(30);
@@ -451,8 +453,8 @@ export function OverviewPage() {
                 <ComposedChart data={engagementSeries.series}>
                   <defs>
                     <linearGradient id="likesGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#5B5CE6" stopOpacity={0.18} />
-                      <stop offset="95%" stopColor="#5B5CE6" stopOpacity={0.01} />
+                      <stop offset="5%" stopColor={brandColor} stopOpacity={0.18} />
+                      <stop offset="95%" stopColor={brandColor} stopOpacity={0.01} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
@@ -477,7 +479,7 @@ export function OverviewPage() {
                     type="monotone"
                     dataKey="likes"
                     name="Likes"
-                    stroke="#5B5CE6"
+                    stroke={brandColor}
                     strokeWidth={2.2}
                     fill="url(#likesGrad)"
                   />
@@ -505,7 +507,7 @@ export function OverviewPage() {
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-500">
             <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 bg-[#5B5CE6]" /> Likes
+              <span className="h-0.5 w-3.5" style={{ backgroundColor: brandColor }} /> Likes
             </span>
             <span className="flex items-center gap-1.5">
               <span className="h-0.5 w-3.5 bg-sky-500" /> Comments

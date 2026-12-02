@@ -7,21 +7,30 @@ import {
   EyeOff,
   Lock,
   Mail,
+  Sparkles,
   User as UserIcon,
 } from "lucide-react";
-import { TactiqsLogo } from "../components/TactiqsLogo";
+import { FoundersKeyLogo } from "../components/FoundersKeyLogo";
 import { useAuth } from "../context/AuthContext";
+import { getCachedBranding } from "../utils/brandTheme";
+
+const DEMO_EMAIL = "admin@company.com";
+const DEMO_PASSWORD = "AdminPassword123!";
 
 export function LoginPage() {
   const { user, login, register } = useAuth();
   const [mode, setMode] = useState<"login" | "bootstrap">("login");
-  const [email, setEmail] = useState(import.meta.env.DEV ? "admin@company.com" : "");
-  const [password, setPassword] = useState(import.meta.env.DEV ? "AdminPassword123!" : "");
+  const [email, setEmail] = useState(import.meta.env.DEV ? DEMO_EMAIL : "");
+  const [password, setPassword] = useState(import.meta.env.DEV ? DEMO_PASSWORD : "");
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("Our Company");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const cachedBranding = getCachedBranding();
+  const brandTitle = cachedBranding?.brand_name || "Founders Key";
 
   if (user) return <Navigate to="/" replace />;
 
@@ -47,18 +56,50 @@ export function LoginPage() {
     }
   }
 
+  async function handleDemoLogin() {
+    setError(null);
+    setDemoLoading(true);
+    try {
+      await login(DEMO_EMAIL, DEMO_PASSWORD);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Demo account is unavailable. Use Sign In or First-Time Setup."
+      );
+    } finally {
+      setDemoLoading(false);
+    }
+  }
+
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#F5F6FA] px-4 py-10 text-slate-900">
       {/* Subtle Ambient Background Accent */}
-      <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[640px] -translate-x-1/2 rounded-full bg-[#5B5CE6]/10 blur-3xl" />
+      <div
+        className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[640px] -translate-x-1/2 rounded-full blur-3xl"
+        style={{ backgroundColor: "var(--brand-ring)" }}
+      />
 
       <div className="relative z-10 w-full max-w-[420px]">
         {/* Brand Header */}
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3">
-            <TactiqsLogo size="lg" />
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">Tactiqs</h1>
+          {cachedBranding?.logo_data_url ? (
+            <>
+              <div className="mb-3">
+                <img
+                  src={cachedBranding.logo_data_url}
+                  alt={brandTitle}
+                  className="h-12 w-12 rounded-2xl bg-white object-contain p-1 shadow-md ring-1 ring-slate-200/80"
+                />
+              </div>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">{brandTitle}</h1>
+            </>
+          ) : (
+            <div className="mb-2">
+              <FoundersKeyLogo variant="full" size="lg" />
+              <h1 className="sr-only">{brandTitle}</h1>
+            </div>
+          )}
           <p className="mt-1 text-xs text-slate-400">
             Turn metrics into clear moves.
           </p>
@@ -188,8 +229,8 @@ export function LoginPage() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B5CE6] py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-500/20 transition hover:bg-[#4B4CD6] disabled:opacity-50"
+              disabled={submitting || demoLoading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5B5CE6] py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4B4CD6] disabled:opacity-50"
             >
               <span>
                 {submitting
@@ -202,18 +243,26 @@ export function LoginPage() {
             </button>
           </form>
 
-          {import.meta.env.DEV && mode === "login" && (
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-[11px] text-slate-400">
-              <span>Local demo credentials pre-filled</span>
+          {mode === "login" && (
+            <div className="mt-4 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-100" />
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  or
+                </span>
+                <div className="h-px flex-1 bg-slate-100" />
+              </div>
+
               <button
                 type="button"
-                onClick={() => {
-                  setEmail("admin@company.com");
-                  setPassword("AdminPassword123!");
-                }}
-                className="font-semibold text-[#5B5CE6] hover:underline"
+                onClick={handleDemoLogin}
+                disabled={submitting || demoLoading}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#FAFBFD] py-2.5 text-xs font-semibold text-slate-700 transition hover:border-[#5B5CE6] hover:bg-[#EEF0FF] hover:text-[#5B5CE6] disabled:opacity-50"
               >
-                Reset
+                <Sparkles className="h-3.5 w-3.5 text-[#5B5CE6]" />
+                <span>
+                  {demoLoading ? "Opening demo account..." : "Continue with DEMO account"}
+                </span>
               </button>
             </div>
           )}

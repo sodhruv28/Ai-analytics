@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens } from "../api/client";
 import type { TokenResponse, User } from "../types/api";
+import { applyBrandTheme, getCachedBranding } from "../utils/brandTheme";
 
 interface AuthContextValue {
   user: User | null;
@@ -12,6 +13,7 @@ interface AuthContextValue {
     password: string;
     workspace_name: string;
   }) => Promise<void>;
+  refreshUser: () => Promise<void>;
   logout: () => void;
 }
 
@@ -22,6 +24,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const loadMe = useCallback(async () => {
+    const cached = getCachedBranding();
+    if (cached) {
+      applyBrandTheme(cached, false);
+    }
+
     const { accessToken } = getStoredTokens();
     if (!accessToken) {
       setUser(null);
@@ -31,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await apiFetch<User>("/api/v1/auth/me");
       setUser(me);
+      applyBrandTheme(me.branding ?? null, true);
     } catch {
       clearStoredTokens();
       setUser(null);
@@ -81,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, refreshUser: loadMe, logout }}>
       {children}
     </AuthContext.Provider>
   );

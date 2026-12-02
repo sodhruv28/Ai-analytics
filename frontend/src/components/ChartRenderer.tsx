@@ -11,10 +11,11 @@ import {
   YAxis,
 } from "recharts";
 import type { ChartSpec } from "../types/api";
-
-const COLORS = ["#5B5CE6", "#06B6D4", "#10B981", "#F59E0B"];
+import { useBrandColor } from "../utils/brandTheme";
 
 export function ChartRenderer({ spec, height = 260 }: { spec: ChartSpec; height?: number }) {
+  const brandColor = useBrandColor();
+  const colors = [brandColor, "#06B6D4", "#10B981", "#F59E0B"];
   if (!spec.data || spec.data.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center text-xs text-slate-400">
@@ -49,7 +50,7 @@ export function ChartRenderer({ spec, height = 260 }: { spec: ChartSpec; height?
                   key={key}
                   type="monotone"
                   dataKey={key}
-                  stroke={COLORS[idx % COLORS.length]}
+                  stroke={colors[idx % colors.length]}
                   strokeWidth={2.2}
                   dot={false}
                 />
@@ -75,7 +76,7 @@ export function ChartRenderer({ spec, height = 260 }: { spec: ChartSpec; height?
                 <Bar
                   key={key}
                   dataKey={key}
-                  fill={COLORS[idx % COLORS.length]}
+                  fill={colors[idx % colors.length]}
                   radius={[6, 6, 0, 0]}
                 />
               ))}

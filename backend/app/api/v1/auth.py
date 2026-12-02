@@ -23,6 +23,7 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
     UserResponse,
+    extract_workspace_branding,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -144,4 +145,5 @@ async def me(ctx: AuthContext = Depends(get_auth_context)):
         workspace_name=ctx.workspace.name,
         workspace_type=ctx.workspace.workspace_type,
         role=ctx.membership.role,
+        branding=extract_workspace_branding(ctx.workspace.settings_json),
     )

@@ -5,8 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import AuthContext, get_auth_context, require_admin
 from app.core.security import hash_password
 from app.db.session import get_db
-from app.models.workspace import User, WorkspaceMember
-from app.schemas.auth import AddMemberRequest, WorkspaceResponse
+from app.models.workspace import AuditLog, User, WorkspaceMember
+from app.schemas.auth import (
+    AddMemberRequest,
+    UpdateBrandingRequest,
+    WorkspaceBranding,
+    WorkspaceResponse,
+    extract_workspace_branding,
+)
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
 
@@ -19,7 +25,66 @@ async def get_current_workspace(ctx: AuthContext = Depends(get_auth_context)):
         slug=ctx.workspace.slug,
         workspace_type=ctx.workspace.workspace_type,
         is_active=ctx.workspace.is_active,
+        branding=extract_workspace_branding(ctx.workspace.settings_json),
     )
+
+
+@router.patch("/branding", response_model=WorkspaceBranding)
+async def update_workspace_branding(
+    payload: UpdateBrandingRequest,
+    ctx: AuthContext = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update workspace logo, brand name, and primary accent color derived from the logo."""
+    branding = WorkspaceBranding(
+        brand_name=payload.brand_name.strip() if payload.brand_name else None,
+        logo_data_url=payload.logo_data_url,
+        primary_color=payload.primary_color,
+    )
+    current_settings = dict(ctx.workspace.settings_json or {})
+    current_settings["branding"] = branding.model_dump()
+    ctx.workspace.settings_json = current_settings
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="workspace.branding_updated",
+            resource_type="workspace",
+            resource_id=str(ctx.workspace.id),
+            details={
+                "brand_name": branding.brand_name,
+                "primary_color": branding.primary_color,
+                "has_logo": bool(branding.logo_data_url),
+            },
+        )
+    )
+    await db.commit()
+    return branding
+
+
+@router.delete("/branding", response_model=WorkspaceBranding)
+async def reset_workspace_branding(
+    ctx: AuthContext = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Reset workspace branding back to default Founders Key logo and colors."""
+    current_settings = dict(ctx.workspace.settings_json or {})
+    current_settings.pop("branding", None)
+    ctx.workspace.settings_json = current_settings
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="workspace.branding_reset",
+            resource_type="workspace",
+            resource_id=str(ctx.workspace.id),
+            details={},
+        )
+    )
+    await db.commit()
+    return WorkspaceBranding()
 
 
 @router.get("/members")

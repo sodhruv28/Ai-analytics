@@ -26,7 +26,7 @@ import { ChartRenderer } from "./ChartRenderer";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { PlatformBadge } from "./PlatformIcons";
 import { Skeleton } from "./Skeleton";
-import { TactiqsLogo } from "./TactiqsLogo";
+import { FoundersKeyLogo } from "./FoundersKeyLogo";
 
 interface NavItem {
   to: string;
@@ -177,13 +177,21 @@ export function Layout() {
         <Link
           to="/"
           className="flex items-center gap-2.5 overflow-hidden"
-          title={user?.workspace_name || "Tactiqs"}
+          title={user?.branding?.brand_name || user?.workspace_name || "Founders Key"}
         >
-          <TactiqsLogo size="md" />
+          {user?.branding?.logo_data_url ? (
+            <img
+              src={user.branding.logo_data_url}
+              alt={user?.branding?.brand_name || "Company Logo"}
+              className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain p-0.5 ring-1 ring-slate-200/80 shadow-2xs"
+            />
+          ) : (
+            <FoundersKeyLogo size="md" />
+          )}
           {!collapsed && (
             <div className="min-w-0">
               <div className="truncate text-[15px] font-bold tracking-tight text-slate-900">
-                Tactiqs
+                {user?.branding?.brand_name || "Founders Key"}
               </div>
               <div className="truncate text-[11px] font-medium text-slate-400">
                 {user?.workspace_name || "Turn metrics into moves"}
@@ -397,7 +405,7 @@ export function Layout() {
           <div className="flex min-w-0 items-center gap-2.5">
             <div
               title={user?.full_name || "User"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-[#5B5CE6]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-xs font-bold text-[#5B5CE6]"
             >
               {initials}
             </div>
@@ -463,8 +471,18 @@ export function Layout() {
               <Menu className="h-5 w-5" />
             </button>
             <Link to="/" className="flex items-center gap-2">
-              <TactiqsLogo size="sm" />
-              <span className="text-sm font-bold text-slate-900">Tactiqs</span>
+              {user?.branding?.logo_data_url ? (
+                <img
+                  src={user.branding.logo_data_url}
+                  alt={user?.branding?.brand_name || "Company Logo"}
+                  className="h-7 w-7 shrink-0 rounded-lg bg-white object-contain p-0.5 ring-1 ring-slate-200/80"
+                />
+              ) : (
+                <FoundersKeyLogo size="sm" />
+              )}
+              <span className="text-sm font-bold text-slate-900">
+                {user?.branding?.brand_name || "Founders Key"}
+              </span>
             </Link>
           </div>
           <button

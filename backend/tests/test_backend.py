@@ -350,13 +350,13 @@ async def test_oauth_providers_start_and_callback_flow(
 
 
 @pytest.mark.asyncio
-async def test_chatbot_refuses_off_topic_and_knows_tactiqs_scope(db_session: AsyncSession):
+async def test_chatbot_refuses_off_topic_and_knows_founders_key_scope(db_session: AsyncSession):
     from uuid import uuid4
 
     from app.services import ai_service
 
     prompt = ai_service.GeminiProvider.build_system_prompt()
-    assert "Tactiqs AI Copilot" in prompt
+    assert "Founders Key AI Copilot" in prompt
     assert "STRICT PROJECT-ONLY RULE" in prompt
     assert "Excel Hub" in prompt
 
@@ -364,11 +364,11 @@ async def test_chatbot_refuses_off_topic_and_knows_tactiqs_scope(db_session: Asy
     fallback = ai_service.DeterministicFallbackProvider()
 
     off_topic = await fallback.generate_grounded_answer("what is earth", executor)
-    assert "Tactiqs AI Copilot" in off_topic["answer"]
+    assert "Founders Key AI Copilot" in off_topic["answer"]
     assert off_topic["tool_calls"] == []
 
     greeting = await fallback.generate_grounded_answer("hi", executor)
-    assert "Tactiqs AI Copilot" in greeting["answer"]
+    assert "Founders Key AI Copilot" in greeting["answer"]
     assert greeting["tool_calls"] == []
 
 
@@ -460,3 +460,34 @@ async def test_youtube_oauth_callback_and_connector(
         assert snap.views == 45000
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_workspace_branding_update_and_reset(client: AsyncClient):
+    tokens = await _register_user(client, "brand@company.com", "Brand Co")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    # Tiny 1x1 PNG base64
+    sample_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    patch_resp = await client.patch(
+        "/api/v1/workspaces/branding",
+        headers=headers,
+        json={
+            "brand_name": "Acme BI",
+            "logo_data_url": sample_png,
+            "primary_color": "#0EA5E9",
+        },
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["primary_color"] == "#0EA5E9"
+    assert patch_resp.json()["brand_name"] == "Acme BI"
+
+    me_resp = await client.get("/api/v1/auth/me", headers=headers)
+    assert me_resp.status_code == 200
+    assert me_resp.json()["branding"]["primary_color"] == "#0EA5E9"
+    assert me_resp.json()["branding"]["logo_data_url"] == sample_png
+
+    reset_resp = await client.delete("/api/v1/workspaces/branding", headers=headers)
+    assert reset_resp.status_code == 200
+    assert reset_resp.json()["primary_color"] == "#004B47"
+    assert reset_resp.json()["logo_data_url"] is None

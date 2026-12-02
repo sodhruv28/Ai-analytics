@@ -1,5 +1,11 @@
 export type PlatformType = "instagram" | "facebook" | "linkedin" | "ga4" | "youtube";
 
+export interface WorkspaceBranding {
+  brand_name: string | null;
+  logo_data_url: string | null;
+  primary_color: string;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -8,6 +14,7 @@ export interface User {
   workspace_name: string;
   workspace_type: string;
   role: "admin" | "executive" | "viewer";
+  branding?: WorkspaceBranding;
 }
 
 export interface TokenResponse {

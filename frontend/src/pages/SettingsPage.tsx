@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,8 +6,11 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  ImageUp,
+  Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
   UserPlus,
   X,
@@ -15,8 +18,14 @@ import {
 import { apiFetch } from "../api/client";
 import { PlatformBadge } from "../components/PlatformIcons";
 import { Skeleton } from "../components/Skeleton";
+import { FoundersKeyLogo } from "../components/FoundersKeyLogo";
 import { useAuth } from "../context/AuthContext";
-import type { ConnectedAccount } from "../types/api";
+import type { ConnectedAccount, WorkspaceBranding } from "../types/api";
+import {
+  DEFAULT_BRAND_COLOR,
+  applyBrandTheme,
+  extractLogoAndTheme,
+} from "../utils/brandTheme";
 
 interface MemberItem {
   user_id: string;
@@ -128,10 +137,30 @@ const PLATFORM_HELP: Record<
 };
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const isAdmin = user?.role === "admin";
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  // Workspace Branding State
+  const [brandName, setBrandName] = useState(user?.branding?.brand_name || "");
+  const [brandLogo, setBrandLogo] = useState<string | null>(
+    user?.branding?.logo_data_url || null
+  );
+  const [brandColor, setBrandColor] = useState(
+    user?.branding?.primary_color || DEFAULT_BRAND_COLOR
+  );
+  const [extractedPalette, setExtractedPalette] = useState<string[]>([]);
+  const [brandNotice, setBrandNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setBrandName(user?.branding?.brand_name || "");
+    setBrandLogo(user?.branding?.logo_data_url || null);
+    setBrandColor(user?.branding?.primary_color || DEFAULT_BRAND_COLOR);
+  }, [user?.branding]);
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -364,6 +393,97 @@ export function SettingsPage() {
     connectMutation.mutate();
   };
 
+  const saveBrandingMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<WorkspaceBranding>("/api/v1/workspaces/branding", {
+        method: "PATCH",
+        body: JSON.stringify({
+          brand_name: brandName.trim() || null,
+          logo_data_url: brandLogo,
+          primary_color: brandColor,
+        }),
+      }),
+    onSuccess: async (saved) => {
+      applyBrandTheme(saved, true);
+      await refreshUser();
+      setBrandNotice({
+        type: "success",
+        text: "Company logo and theme colors saved for your workspace.",
+      });
+    },
+    onError: (err: Error) => {
+      setBrandNotice({
+        type: "error",
+        text: err.message || "Unable to save workspace branding.",
+      });
+    },
+  });
+
+  const resetBrandingMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<WorkspaceBranding>("/api/v1/workspaces/branding", {
+        method: "DELETE",
+      }),
+    onSuccess: async (resetVal) => {
+      setBrandName("");
+      setBrandLogo(null);
+      setBrandColor(resetVal.primary_color);
+      setExtractedPalette([]);
+      applyBrandTheme(null, true);
+      await refreshUser();
+      setBrandNotice({
+        type: "success",
+        text: "Workspace branding reset to Founders Key default.",
+      });
+    },
+    onError: (err: Error) => {
+      setBrandNotice({
+        type: "error",
+        text: err.message || "Unable to reset branding.",
+      });
+    },
+  });
+
+  const handleLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBrandNotice(null);
+    try {
+      const { dataUrl, primaryColor, palette } = await extractLogoAndTheme(file);
+      setBrandLogo(dataUrl);
+      setBrandColor(primaryColor);
+      setExtractedPalette(palette);
+      // Immediately preview the matched theme color across buttons, nav, and charts.
+      applyBrandTheme(
+        {
+          brand_name: brandName.trim() || null,
+          logo_data_url: dataUrl,
+          primary_color: primaryColor,
+        },
+        false
+      );
+    } catch (err) {
+      setBrandNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not process logo file.",
+      });
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleColorPick = (hex: string) => {
+    setBrandColor(hex);
+    applyBrandTheme(
+      {
+        brand_name: brandName.trim() || null,
+        logo_data_url: brandLogo,
+        primary_color: hex,
+      },
+      false
+    );
+  };
+
   const activeGuide = PLATFORM_HELP[connPlatform];
 
   return (
@@ -373,8 +493,165 @@ export function SettingsPage() {
           Workspace Settings
         </h1>
         <p className="mt-0.5 text-xs text-slate-400">
-          Connect company social/GA4 accounts, trigger syncs, and manage team access
+          Customize company branding, connect social/GA4 accounts, and manage team access
         </p>
+      </div>
+
+      {/* Workspace Branding & Dynamic Logo Theme */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-[#5B5CE6]" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Company Branding &amp; Theme
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Upload your company logo—buttons, active tabs, and primary chart colors automatically adapt to match
+              </p>
+            </div>
+          </div>
+          {!isAdmin && (
+            <span className="text-[11px] text-slate-400">
+              Admin role required to update branding
+            </span>
+          )}
+        </div>
+
+        {brandNotice && (
+          <div
+            className={`mb-4 flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs ${
+              brandNotice.type === "success"
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border border-rose-200 bg-rose-50 text-rose-700"
+            }`}
+          >
+            <span>{brandNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setBrandNotice(null)}
+              aria-label="Dismiss branding notice"
+              className="rounded p-0.5 hover:bg-black/5"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFBFD] p-1.5">
+              {brandLogo ? (
+                <img
+                  src={brandLogo}
+                  alt="Company logo preview"
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <FoundersKeyLogo size="lg" />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#5B5CE6] hover:text-[#5B5CE6] ${
+                    !isAdmin ? "pointer-events-none opacity-50" : ""
+                  }`}
+                >
+                  <ImageUp className="h-3.5 w-3.5" />
+                  <span>{brandLogo ? "Change Logo" : "Upload Logo"}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={!isAdmin}
+                    onChange={handleLogoUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#FAFBFD] px-2.5 py-1.5">
+                  <input
+                    type="color"
+                    value={brandColor}
+                    disabled={!isAdmin}
+                    onChange={(e) => handleColorPick(e.target.value)}
+                    aria-label="Theme primary color"
+                    className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+                  />
+                  <span className="font-mono text-[11px] font-medium text-slate-600">
+                    {brandColor}
+                  </span>
+                </div>
+              </div>
+
+              {extractedPalette.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                  <span>Detected from logo:</span>
+                  {extractedPalette.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      disabled={!isAdmin}
+                      onClick={() => handleColorPick(hex)}
+                      title={`Use ${hex}`}
+                      aria-label={`Use extracted color ${hex}`}
+                      className={`h-5 w-5 rounded-full border-2 transition ${
+                        brandColor.toUpperCase() === hex.toUpperCase()
+                          ? "scale-110 border-slate-900"
+                          : "border-white shadow-xs hover:scale-105"
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Display Brand Name
+              </label>
+              <input
+                type="text"
+                disabled={!isAdmin}
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                placeholder="Founders Key (or your company)"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#5B5CE6] disabled:bg-slate-50 sm:w-48"
+              />
+            </div>
+
+            {isAdmin && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveBrandingMutation.mutate()}
+                  disabled={saveBrandingMutation.isPending}
+                  className="rounded-xl bg-[#5B5CE6] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4B4CD6] disabled:opacity-50"
+                >
+                  {saveBrandingMutation.isPending ? "Saving..." : "Save Theme"}
+                </button>
+                {(user?.branding?.logo_data_url ||
+                  user?.branding?.brand_name ||
+                  brandColor !== DEFAULT_BRAND_COLOR) && (
+                  <button
+                    type="button"
+                    onClick={() => resetBrandingMutation.mutate()}
+                    disabled={resetBrandingMutation.isPending}
+                    title="Reset to Founders Key default"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Connected Accounts */}

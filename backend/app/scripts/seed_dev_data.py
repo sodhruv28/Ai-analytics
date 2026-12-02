@@ -332,7 +332,7 @@ async def seed_database(
             (li_acc, PlatformType.LINKEDIN, "li_4", 23, "post", "We're hiring Python & React engineers! #hiring #careers", 165, 19, 29, 29, None, None, None, None, 4900, "culture_team"),
             (li_acc, PlatformType.LINKEDIN, "li_5", 31, "post", "Q4 learnings from auditing our company funnel #growth #b2b", 130, 14, 11, 11, None, None, None, None, 3800, "brand_update"),
             # YouTube
-            (yt_acc, PlatformType.YOUTUBE, "yt_1", 3, "video", "Full walkthrough: How Tactiqs turns cross-channel analytics into strategy #youtube #bi", 540, 62, 48, None, None, 19400, 19400, None, None, "product_launch"),
+            (yt_acc, PlatformType.YOUTUBE, "yt_1", 3, "video", "Full walkthrough: How Founders Key turns cross-channel analytics into strategy #youtube #bi", 540, 62, 48, None, None, 19400, 19400, None, None, "product_launch"),
             (yt_acc, PlatformType.YOUTUBE, "yt_2", 10, "video", "GA4 + Social KPI dashboard setup in 5 minutes #analytics #tutorial", 310, 34, 29, None, None, 8600, 8600, None, None, "educational"),
             (yt_acc, PlatformType.YOUTUBE, "yt_3", 19, "video", "How our marketing team cuts weekly reporting time by 80% #casestudy", 215, 21, 18, None, None, 5200, 5200, None, None, "social_proof"),
             (yt_acc, PlatformType.YOUTUBE, "yt_4", 28, "video", "Inside our engineering culture & product roadmap #culture #team", 145, 16, 12, None, None, 3900, 3900, None, None, "culture_team"),
