@@ -26,6 +26,7 @@ from app.models.analytics import (
     PlatformType,
     SocialPost,
 )
+from app.models.excel import ExcelDataset
 from app.models.workspace import User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceType
 from app.services import analytics_engine, excel_service
 
@@ -69,7 +70,13 @@ async def seed_database(
                     delete(ConnectedAccount).where(
                         ConnectedAccount.workspace_id == workspace.id,
                         ConnectedAccount.external_account_id.in_(
-                            ["dev_ig_company", "dev_fb_company", "dev_li_company", "dev_ga4_company"]
+                            [
+                                "dev_ig_company",
+                                "dev_fb_company",
+                                "dev_li_company",
+                                "dev_yt_company",
+                                "dev_ga4_company",
+                            ]
                         ),
                     )
                 )
@@ -146,6 +153,15 @@ async def seed_database(
             status=AccountStatus.CONNECTED,
             last_synced_at=now,
         )
+        yt_acc = ConnectedAccount(
+            workspace_id=workspace.id,
+            platform=PlatformType.YOUTUBE,
+            external_account_id="dev_yt_company",
+            display_name="Company YouTube (Sample)",
+            encrypted_access_token=encrypt_secret("dev-placeholder-token"),
+            status=AccountStatus.CONNECTED,
+            last_synced_at=now,
+        )
         ga_acc = ConnectedAccount(
             workspace_id=workspace.id,
             platform=PlatformType.GA4,
@@ -155,11 +171,11 @@ async def seed_database(
             status=AccountStatus.CONNECTED,
             last_synced_at=now,
         )
-        db.add_all([ig_acc, fb_acc, li_acc, ga_acc])
+        db.add_all([ig_acc, fb_acc, li_acc, yt_acc, ga_acc])
         await db.flush()
 
         today = date.today()
-        ig_base, fb_base, li_base = 4200, 2900, 6100
+        ig_base, fb_base, li_base, yt_base = 4200, 2900, 6100, 1850
 
         for i in range(60, -1, -1):
             snap_date = today - timedelta(days=i)
@@ -167,9 +183,11 @@ async def seed_database(
             ig_gain = 14 + (day_idx % 9)
             fb_gain = 6 + (day_idx % 5)
             li_gain = 19 + (day_idx % 11)
+            yt_gain = 11 + (day_idx % 7)
             ig_base += ig_gain
             fb_base += fb_gain
             li_base += li_gain
+            yt_base += yt_gain
 
             db.add_all(
                 [
@@ -206,6 +224,16 @@ async def seed_database(
                         impressions=2400 + (day_idx * 22),
                         page_views=210 + (day_idx * 3),
                         page_visitors=145 + (day_idx * 2),
+                        metrics_updated_at=now,
+                    ),
+                    AccountDailySnapshot(
+                        workspace_id=workspace.id,
+                        account_id=yt_acc.id,
+                        platform=PlatformType.YOUTUBE,
+                        snapshot_date=snap_date,
+                        followers_count=yt_base,
+                        followers_gained=yt_gain,
+                        views=1950 + (day_idx * 28),
                         metrics_updated_at=now,
                     ),
                 ]
@@ -303,6 +331,11 @@ async def seed_database(
             (li_acc, PlatformType.LINKEDIN, "li_3", 16, "video", "How our team ships reliable FastAPI + PostgreSQL systems #python #fastapi", 195, 22, 18, 18, None, None, 4100, None, 5400, "educational"),
             (li_acc, PlatformType.LINKEDIN, "li_4", 23, "post", "We're hiring Python & React engineers! #hiring #careers", 165, 19, 29, 29, None, None, None, None, 4900, "culture_team"),
             (li_acc, PlatformType.LINKEDIN, "li_5", 31, "post", "Q4 learnings from auditing our company funnel #growth #b2b", 130, 14, 11, 11, None, None, None, None, 3800, "brand_update"),
+            # YouTube
+            (yt_acc, PlatformType.YOUTUBE, "yt_1", 3, "video", "Full walkthrough: How Tactiqs turns cross-channel analytics into strategy #youtube #bi", 540, 62, 48, None, None, 19400, 19400, None, None, "product_launch"),
+            (yt_acc, PlatformType.YOUTUBE, "yt_2", 10, "video", "GA4 + Social KPI dashboard setup in 5 minutes #analytics #tutorial", 310, 34, 29, None, None, 8600, 8600, None, None, "educational"),
+            (yt_acc, PlatformType.YOUTUBE, "yt_3", 19, "video", "How our marketing team cuts weekly reporting time by 80% #casestudy", 215, 21, 18, None, None, 5200, 5200, None, None, "social_proof"),
+            (yt_acc, PlatformType.YOUTUBE, "yt_4", 28, "video", "Inside our engineering culture & product roadmap #culture #team", 145, 16, 12, None, None, 3900, 3900, None, None, "culture_team"),
         ]
 
         for (
@@ -353,29 +386,38 @@ async def seed_database(
             )
 
         await db.flush()
-        for acc in (ig_acc, fb_acc, li_acc):
+        for acc in (ig_acc, fb_acc, li_acc, yt_acc):
             await analytics_engine.recompute_viral_scores(db, workspace.id, acc.id)
         await db.commit()
 
-        # Sample Excel dataset
-        sample_csv = (
-            'Date,Department,Leads,Campaign_Spend,Conversions\n'
-            '2026-06-01,Digital Marketing,110,"₹1.2L",18\n'
-            '2026-07-01,Digital Marketing,135,"₹1.5L",24\n'
-            '2026-08-01,Digital Marketing,160,"₹1.8L",31\n'
-            '2026-09-01,Outbound Sales,95,"₹0.9L",22\n'
-            '2026-10-01,Digital Marketing,195,"₹2.1L",40\n'
-            '2026-11-01,Digital Marketing,220,"₹2.4L",48\n'
-        ).encode()
-        await excel_service.ingest_spreadsheet(
-            db=db,
-            workspace_id=workspace.id,
-            uploaded_by=user.id,
-            filename="company_marketing_kpis_sample.csv",
-            content=sample_csv,
-            dataset_name="Company Marketing KPIs (Sample)",
-            category="company_kpis",
-        )
+        # Sample Excel dataset (skip duplicate if already present on --reset)
+        existing_excel = (
+            await db.execute(
+                select(ExcelDataset).where(
+                    ExcelDataset.workspace_id == workspace.id,
+                    ExcelDataset.name == "Company Marketing KPIs (Sample)",
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_excel is None:
+            sample_csv = (
+                'Date,Department,Leads,Campaign_Spend,Conversions\n'
+                '2026-06-01,Digital Marketing,110,"₹1.2L",18\n'
+                '2026-07-01,Digital Marketing,135,"₹1.5L",24\n'
+                '2026-08-01,Digital Marketing,160,"₹1.8L",31\n'
+                '2026-09-01,Outbound Sales,95,"₹0.9L",22\n'
+                '2026-10-01,Digital Marketing,195,"₹2.1L",40\n'
+                '2026-11-01,Digital Marketing,220,"₹2.4L",48\n'
+            ).encode()
+            await excel_service.ingest_spreadsheet(
+                db=db,
+                workspace_id=workspace.id,
+                uploaded_by=user.id,
+                filename="company_marketing_kpis_sample.csv",
+                content=sample_csv,
+                dataset_name="Company Marketing KPIs (Sample)",
+                category="company_kpis",
+            )
 
         print(f"Seeded workspace '{workspace.name}' successfully.")
         if not into_existing:
