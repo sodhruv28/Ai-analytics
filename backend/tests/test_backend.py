@@ -347,3 +347,26 @@ async def test_oauth_providers_start_and_callback_flow(
         assert decrypt_secret(acc.encrypted_access_token) == "page-tok-1"
 
     get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_chatbot_refuses_off_topic_and_knows_tactiqs_scope(db_session: AsyncSession):
+    from uuid import uuid4
+
+    from app.services import ai_service
+
+    prompt = ai_service.GeminiProvider.build_system_prompt()
+    assert "Tactiqs AI Copilot" in prompt
+    assert "STRICT PROJECT-ONLY RULE" in prompt
+    assert "Excel Hub" in prompt
+
+    executor = ai_service.WorkspaceToolExecutor(db_session, uuid4())
+    fallback = ai_service.DeterministicFallbackProvider()
+
+    off_topic = await fallback.generate_grounded_answer("what is earth", executor)
+    assert "Tactiqs AI Copilot" in off_topic["answer"]
+    assert off_topic["tool_calls"] == []
+
+    greeting = await fallback.generate_grounded_answer("hi", executor)
+    assert "Tactiqs AI Copilot" in greeting["answer"]
+    assert greeting["tool_calls"] == []
