@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, MessageSquarePlus, Send, Wrench } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ChartRenderer } from "../components/ChartRenderer";
+import { ChatMarkdown } from "../components/ChatMarkdown";
 import { Skeleton } from "../components/Skeleton";
 import type { ChatAskResponse, ChatMessage } from "../types/api";
 
@@ -204,13 +205,17 @@ export function AssistantPage() {
                 }`}
               >
                 <div
-                  className={`max-w-2xl rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+                  className={`max-w-2xl rounded-2xl px-4 py-3 ${
                     m.role === "user"
-                      ? "bg-[#5B5CE6] text-white"
-                      : "border border-slate-200 bg-white text-slate-800 shadow-2xs"
+                      ? "bg-[#5B5CE6] text-[13px] leading-relaxed text-white"
+                      : "border border-slate-200/90 bg-white text-slate-800 shadow-2xs"
                   }`}
                 >
-                  <div className="whitespace-pre-wrap">{m.content}</div>
+                  {m.role === "user" ? (
+                    <div className="whitespace-pre-wrap">{m.content}</div>
+                  ) : (
+                    <ChatMarkdown content={m.content} />
+                  )}
                   {m.tool_calls && m.tool_calls.length > 0 && (
                     <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
                       {m.tool_calls.map((tc, i) => (
@@ -236,7 +241,7 @@ export function AssistantPage() {
 
           {optimisticUserMsg && (
             <div className="flex flex-col items-end">
-              <div className="max-w-2xl rounded-2xl bg-[#5B5CE6] px-4 py-3 text-xs leading-relaxed text-white">
+              <div className="max-w-2xl rounded-2xl bg-[#5B5CE6] px-4 py-3 text-[13px] leading-relaxed text-white">
                 <div className="whitespace-pre-wrap">{optimisticUserMsg}</div>
               </div>
             </div>

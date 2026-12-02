@@ -23,6 +23,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { ChartSpec, ChatAskResponse, ConnectedAccount } from "../types/api";
 import { ChartRenderer } from "./ChartRenderer";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { PlatformBadge } from "./PlatformIcons";
 import { Skeleton } from "./Skeleton";
 import { TactiqsLogo } from "./TactiqsLogo";
@@ -562,15 +563,19 @@ export function Layout() {
                     }`}
                   >
                     <div
-                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 ${
                         msg.role === "user"
-                          ? "bg-[#5B5CE6] text-white"
+                          ? "bg-[#5B5CE6] text-xs leading-relaxed text-white"
                           : msg.isError
-                          ? "border border-rose-200 bg-rose-50 text-rose-700"
+                          ? "border border-rose-200 bg-rose-50 text-xs leading-relaxed text-rose-700"
                           : "border border-slate-200 bg-white text-slate-800 shadow-2xs"
                       }`}
                     >
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                      {msg.role === "user" || msg.isError ? (
+                        <div className="whitespace-pre-wrap">{msg.content}</div>
+                      ) : (
+                        <ChatMarkdown content={msg.content} />
+                      )}
                       {msg.chart_spec && (
                         <div className="mt-3">
                           <ChartRenderer spec={msg.chart_spec} height={190} />
